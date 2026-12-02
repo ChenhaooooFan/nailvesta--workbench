@@ -49,7 +49,7 @@ def _secret(name, default):
 
 
 OWNER = _secret("SKU_OWNER", "ChenhaooooFan")
-REPO = _secret("SKU_REPO", "nailvesta-workbench")
+REPO = _secret("SKU_REPO", "nailvesta--workbench")
 BRANCH = _secret("SKU_BRANCH", "main")
 FILE_PATH = _secret("SKU_FILE_PATH", "sku_data.py")
 API_URL = f"https://api.github.com/repos/{OWNER}/{REPO}/contents/{FILE_PATH}"
