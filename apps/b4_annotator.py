@@ -1,0 +1,488 @@
+# 12-02（中台统一优化）：规则不变（Tracking 后四位 + Handle + Order ID 三项全对才喷黄），
+#   只是结果页最上面换成统一的「大汇报栏」，并补上几种以前不提示的情况：
+#   slip 页读不到 Order ID / Tracking / Buyer ID、B4 表 Order ID 被 Excel 改成科学计数法、被去掉的重复行。
+import streamlit as st
+
+import nv_core as C
+import pdfplumber
+import fitz  # PyMuPDF
+import pandas as pd
+import re
+import io
+import os
+import glob
+import urllib.request
+from PIL import Image, ImageDraw, ImageFont
+
+from nv_report import Report
+
+# ── Locate a CJK-capable TTF/TTC font ───────────────────────────────────────
+@st.cache_resource(show_spinner="加载字体中…")
+def get_cjk_font_path() -> str:
+    # 0) Font bundled in the repo next to this file — most reliable on
+    #    Streamlit Cloud (no apt / packages.txt, no network download needed).
+    here = os.path.dirname(os.path.abspath(__file__))
+    bundled = os.path.join(here, "NotoSansSC-Regular.otf")
+    if os.path.exists(bundled):
+        return bundled
+    # 1) macOS local dev
+    for p in ["/Library/Fonts/Arial Unicode.ttf",
+               "/System/Library/Fonts/STHeiti Medium.ttc"]:
+        if os.path.exists(p):
+            return p
+    # 2) Linux system font (only if fonts-noto-cjk happens to be installed)
+    hits = glob.glob("/usr/share/fonts/**/Noto*CJK*.ttc", recursive=True)
+    if hits:
+        return hits[0]
+    hits = glob.glob("/usr/share/fonts/**/Noto*CJK*.otf", recursive=True)
+    if hits:
+        return hits[0]
+    # 3) Last resort: download a subset (GitHub redirects to notofonts org)
+    dest = "/tmp/NotoSansSC.otf"
+    if not os.path.exists(dest):
+        urllib.request.urlretrieve(
+            "https://github.com/googlefonts/noto-cjk/raw/main"
+            "/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf", dest)
+    return dest
+
+
+CJK_FONT_PATH = get_cjk_font_path()
+
+YELLOW = (255, 243, 51)     # 赠品（三项全对上 → 喷黄）
+ORANGE = (255, 178, 90)     # 未喷黄、需要人工核对的提醒
+
+
+def _font(px: int):
+    try:
+        return ImageFont.truetype(CJK_FONT_PATH, max(1, px))
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _wrap(text: str, font, max_px: float) -> list[str]:
+    """按像素宽度折行（中英混排，逐字符贪心，优先在空格处断）。"""
+    out, cur = [], ""
+    for ch in text:
+        trial = cur + ch
+        if font.getlength(trial) <= max_px or not cur:
+            cur = trial
+            continue
+        cut = cur.rfind(" ")
+        if cut > len(cur) * 0.5:
+            out.append(cur[:cut])
+            cur = cur[cut + 1:] + ch
+        else:
+            out.append(cur)
+            cur = ch
+    if cur:
+        out.append(cur)
+    return out
+
+
+DPI_SCALE = 150 / 72          # 1 pt → px
+
+
+def layout_block(items, width_pt, font_pt):
+    """items = [(text, rgb)] → [(visual_line, rgb)] after wrapping."""
+    font = _font(int(font_pt * DPI_SCALE))
+    pad = 3 * DPI_SCALE
+    max_px = width_pt * DPI_SCALE - pad * 2
+    vis = []
+    for text, color in items:
+        for ln in _wrap(text, font, max_px):
+            vis.append((ln, color))
+    return vis
+
+
+def render_block(vis, width_pt, line_h_pt, font_pt) -> bytes:
+    line_px = max(1, int(line_h_pt * DPI_SCALE))
+    pad = int(3 * DPI_SCALE)
+    img_w = int(width_pt * DPI_SCALE)
+    img_h = len(vis) * line_px + pad * 2
+    img = Image.new("RGB", (img_w, img_h), vis[0][1] if vis else YELLOW)
+    draw = ImageDraw.Draw(img)
+    font = _font(int(font_pt * DPI_SCALE))
+    for j, (ln, color) in enumerate(vis):
+        y0 = pad + j * line_px
+        # 每行按自己的颜色铺底（黄=已喷赠品，橙=请核对）
+        draw.rectangle([0, y0 - (pad if j == 0 else 0), img_w,
+                        y0 + line_px + (pad if j == len(vis) - 1 else 0)], fill=color)
+        draw.text((pad, y0), ln, font=font, fill=(13, 13, 13))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def blank_area(pl_page):
+    """(stamp_y, available_h, footer_y)：页面内容下方还剩多少空白。"""
+    words = pl_page.extract_words()
+    footer_y = pl_page.height - 28
+    content = [w for w in words if w["bottom"] < footer_y - 4]
+    last_bottom = max((w["bottom"] for w in content), default=160)
+    stamp_y = last_bottom + 4
+    return stamp_y, footer_y - stamp_y - 4, footer_y
+
+
+def stamp_block(fitz_page, pl_page, items):
+    """把 items（黄色赠品行 + 橙色核对行）贴到页面内容下方的空白处。"""
+    pw = pl_page.width
+    stamp_y, available_h, footer_y = blank_area(pl_page)
+    MARGIN = 6
+    width_pt = pw - MARGIN * 2
+
+    for line_h in (20, 18, 16, 14, 12, 11, 10, 9, 8):
+        font_pt = line_h * 0.72
+        vis = layout_block(items, width_pt, font_pt)
+        if len(vis) * line_h + 6 <= available_h:
+            break
+    box_h = len(vis) * line_h + 6
+    if box_h > available_h:                 # 实在放不下：往上盖住一点内容，也别出页面
+        stamp_y = max(0, footer_y - 4 - box_h)
+    png = render_block(vis, width_pt, line_h, font_pt)
+    fitz_page.insert_image(fitz.Rect(MARGIN, stamp_y, pw - MARGIN, stamp_y + box_h),
+                           stream=png)
+
+
+# ── 规范化工具 ──────────────────────────────────────────────────────────────
+def norm_t4(s: str) -> str:
+    s = re.sub(r"[^0-9A-Za-z]", "", str(s)).upper()
+    if s.isdigit() and len(s) < 4:
+        s = s.zfill(4)
+    return s[-4:] if s else ""
+
+
+def norm_handle(s: str) -> str:
+    return re.sub(r"\s+", "", str(s)).lstrip("@").lower()
+
+
+def short_id(oid: str) -> str:
+    return "…" + oid[-6:] if len(oid) > 6 else oid
+
+
+col1, col2 = st.columns(2)
+with col1:
+    pdf_file = C.file_input("TikTok Slip", "TikTok Packing Slip PDF", key="b4_pdf", types=["pdf"])
+with col2:
+    csv_file = C.file_input("B4G1", "B4 表（Lark 导出 CSV）", key="b4_csv", types=["csv"])
+C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
+
+if not (pdf_file and csv_file):
+    st.stop()
+
+# ── Parse CSV ──────────────────────────────────────────────────────────────
+df = pd.read_csv(csv_file, dtype=str).fillna("")
+df.columns = [c.lstrip("﻿").strip() for c in df.columns]
+
+
+def find_col(*keys, required=True):
+    for c in df.columns:
+        if any(k.lower() in c.lower() for k in keys):
+            return c
+    if required:
+        st.error(f"B4 表里找不到列：{' / '.join(keys)}。现有列：{list(df.columns)}")
+        st.stop()
+    return None
+
+
+COL_OID = find_col("Order ID")
+COL_T4 = find_col("Tracking")
+COL_H = find_col("Handle")
+COL_STYLE = find_col("款式 + 库位", "款式+库位")
+COL_SIZE = find_col("尺码", "size", required=False)
+COL_NOTE = find_col("备注", required=False)
+
+df = df[(df[COL_OID].str.strip() != "") | (df[COL_T4].str.strip() != "")
+        | (df[COL_H].str.strip() != "")].reset_index(drop=True)
+
+# 同一条记录被 Lark 导出两遍 → 去掉；但备注不同的（如「2 个 freebie 都要同一款」）保留
+dedup_cols = [COL_T4, COL_OID, COL_H, COL_STYLE] + ([COL_NOTE] if COL_NOTE else [])
+_n_before_dedup = len(df)
+df = df.drop_duplicates(subset=dedup_cols).reset_index(drop=True)
+n_dedup = _n_before_dedup - len(df)
+n_sci_oid = int(df[COL_OID].str.contains(r"\d\.\d+[eE]\+", regex=True).sum())
+
+df["_t4"] = df[COL_T4].apply(norm_t4)
+df["_h"] = df[COL_H].apply(norm_handle)
+df["_oids"] = df[COL_OID].apply(
+    lambda x: {o.strip() for o in re.split(r"[\s,，]+", x) if o.strip()})
+
+
+def gift_lines_of(r) -> list[str]:
+    size = r.get(COL_SIZE, "").strip() if COL_SIZE else ""
+    out = []
+    for part in r.get(COL_STYLE, "").split(","):
+        part = part.strip()
+        if part:
+            out.append(f"{part}  {size}".strip())
+    return out
+
+
+# ── Parse PDF pages ─────────────────────────────────────────────────────────
+pdf_bytes = pdf_file.read()
+
+
+def extract_page_meta(text: str):
+    """Return (order_id, tracking_last4, buyer_handle) from slip page text.
+
+    Tracking 号可能带字母（如 1LSD96I001O7IFY），也可能折行（最后 1–2 位掉到下一行），
+    所以：标签后的字母数字 + 后续纯数字行拼起来，再取真正的后四位。
+    """
+    order_id = tracking_last4 = buyer = None
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if "Order ID:" in line and order_id is None:
+            m = re.search(r"Order ID:\s*(\d+)", line)
+            if m:
+                order_id = m.group(1)
+        if "Tracking number:" in line:
+            chars = re.sub(r"[^0-9A-Za-z]", "", line.split("Tracking number:", 1)[1])
+            j = i + 1
+            while j < len(lines) and re.fullmatch(r"\d+", lines[j].strip()):
+                chars += lines[j].strip()
+                j += 1
+            if len(chars) >= 4:
+                tracking_last4 = chars[-4:].upper()
+        if "Buyer ID:" in line and buyer is None:
+            buyer = line.split("Buyer ID:", 1)[1].strip()
+    return order_id, tracking_last4, buyer
+
+
+def find_qty_highlight_rects(page):
+    """Product rows whose Qty != 1 → list of fitz.Rect."""
+    words = page.extract_words()
+    if not words:
+        return []
+    page_width = page.width
+    qty_header = next((w for w in words if w["text"] == "Qty" and w["top"] < 100), None)
+    if qty_header is None:
+        return []
+    qty_col_x = qty_header["x0"]
+    qty_total = next(
+        (w for w in words if w["text"] == "Qty" and w["top"] > qty_header["top"] + 5), None)
+    qty_total_top = qty_total["top"] if qty_total else page.height
+    table_words = [w for w in words
+                   if qty_header["top"] + 2 < w["top"] < qty_total_top - 2]
+    qty_words = [w for w in table_words
+                 if w["x0"] >= qty_col_x - 10 and re.fullmatch(r"\d+", w["text"])]
+    rects = []
+    for i, qw in enumerate(qty_words):
+        if qw["text"] == "1":
+            continue
+        row_bottom = qty_words[i + 1]["top"] if i + 1 < len(qty_words) else qty_total_top
+        rects.append(fitz.Rect(0, qw["top"] - 1, page_width, row_bottom - 1))
+    return rects
+
+
+# ── Match & annotate ────────────────────────────────────────────────────────
+with st.spinner("正在匹配并标注..."):
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    highlighted_qty = 0
+    qty_pages = set()
+
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as plumber_pdf:
+        pl_pages = list(plumber_pdf.pages)
+
+        # Pass 1: Qty != 1 红框（每页都看）
+        for page_idx, pl_page in enumerate(pl_pages):
+            rects = find_qty_highlight_rects(pl_page)
+            if rects:
+                qty_pages.add(page_idx)
+            for rect in rects:
+                highlighted_qty += 1
+                ann = doc[page_idx].add_rect_annot(rect)
+                ann.set_colors(stroke=(1, 0.2, 0.2), fill=(1, 0.85, 0.85))
+                ann.set_border(width=1.5)
+                ann.set_opacity(0.6)
+                ann.update()
+
+        # 按订单归组：一单多页时，后续页没有 tracking，继承第一页的
+        orders = {}            # oid -> dict(pages, t4, buyer)
+        pages_no_oid = []
+        for page_idx, pl_page in enumerate(pl_pages):
+            oid, t4, buyer = extract_page_meta(pl_page.extract_text() or "")
+            if not oid:
+                pages_no_oid.append(page_idx + 1)
+                continue
+            o = orders.setdefault(oid, {"oid": oid, "pages": [], "t4": "", "buyer": "",
+                                        "stamp_page": page_idx})
+            o["pages"].append(page_idx)
+            if t4 and not o["t4"]:
+                o["t4"] = t4
+            if buyer and not o["buyer"]:
+                o["buyer"] = buyer
+
+        # 一单多页时，标签贴在空白最多的那页（第一页常被商品占满）
+        for o in orders.values():
+            if len(o["pages"]) > 1:
+                o["stamp_page"] = max(o["pages"], key=lambda p: blank_area(pl_pages[p])[1])
+
+        def pages_str(o):
+            return "、".join(str(p + 1) for p in o["pages"])
+
+        page_items = {}        # page_idx -> [(text, color)]
+        report = []
+
+        for i, r in df.iterrows():
+            gifts = gift_lines_of(r)
+            gift_txt = "；".join(gifts) if gifts else "（B4 表款式为空）"
+            note = r.get(COL_NOTE, "").strip() if COL_NOTE else ""
+            full, strong, weak = [], [], []
+            for o in orders.values():
+                k_t = bool(r["_t4"]) and o["t4"] == r["_t4"]
+                k_h = bool(r["_h"]) and norm_handle(o["buyer"]) == r["_h"]
+                k_o = o["oid"] in r["_oids"]
+                n = k_t + k_h + k_o
+                if n == 3:
+                    full.append(o)
+                elif k_o or n == 2:
+                    strong.append((o, k_t, k_h, k_o))
+                elif n == 1:
+                    weak.append((o, k_t, k_h, k_o))
+
+            def diff_txt(o, k_t, k_h, k_o):
+                bad = []
+                if not k_t:
+                    bad.append(f"Tracking后四位不一致（表={r[COL_T4].strip() or '空'}｜slip={o['t4'] or '读不到'}）")
+                if not k_h:
+                    bad.append(f"Handle不一致（表={r[COL_H].strip() or '空'}｜slip={o['buyer'] or '读不到'}）")
+                if not k_o:
+                    bad.append(f"Order ID不一致（表={'/'.join(sorted(r['_oids'])) or '空'}｜slip={o['oid']}）")
+                return f"slip第{pages_str(o)}页：" + "，".join(bad)
+
+            rec = {
+                "状态": "", "slip页码": "", "需要核对的地方": "",
+                "B4 Order ID": " / ".join(sorted(r["_oids"])),
+                "B4 Tracking后四位": r[COL_T4].strip(),
+                "B4 Handle": r[COL_H].strip(),
+                "赠品(款式+库位 尺码)": gift_txt,
+                "备注": note,
+            }
+
+            if full:
+                o = full[0]
+                rec["slip页码"] = pages_str(o)
+                if gifts:
+                    rec["状态"] = "✅ 已标注（喷黄）"
+                    page_items.setdefault(o["stamp_page"], []).extend(
+                        (g, YELLOW) for g in gifts)
+                else:
+                    rec["状态"] = "⚠️ 未标注 · 需核对"
+                    rec["需要核对的地方"] = "三项都对上，但 B4 表「款式 + 库位」是空的" + (f"（备注：{note}）" if note else "")
+                    page_items.setdefault(o["stamp_page"], []).append(
+                        ("未喷黄·请核对：B4表有这单但款式为空" + (f"｜备注：{note}" if note else ""), ORANGE))
+                if len(full) > 1:
+                    rec["需要核对的地方"] += ("；" if rec["需要核对的地方"] else "") + \
+                        "另有 slip 第" + "、".join(pages_str(x) for x in full[1:]) + "页也三项一致，只喷了第一张"
+            elif strong:
+                rec["状态"] = "⚠️ 未标注 · 需核对"
+                rec["slip页码"] = "、".join(pages_str(o) for o, *_ in strong)
+                rec["需要核对的地方"] = "；".join(diff_txt(*s) for s in strong)
+                for o, k_t, k_h, k_o in strong:
+                    bad = [n for n, ok in (("Tracking尾号", k_t), ("Handle", k_h), ("Order ID", k_o)) if not ok]
+                    page_items.setdefault(o["stamp_page"], []).append((
+                        f"未喷黄·请核对B4表（{'、'.join(bad)}不一致，表{short_id(sorted(r['_oids'])[0]) if r['_oids'] else ''}）：{gift_txt}",
+                        ORANGE))
+            elif weak:
+                rec["状态"] = "ℹ️ 未标注 · 只有一项相同（判定为别的包裹）"
+                rec["slip页码"] = "、".join(pages_str(o) for o, *_ in weak)
+                rec["需要核对的地方"] = "；".join(diff_txt(*w) for w in weak)
+            else:
+                rec["状态"] = "➖ 本批 slip 里没有这单"
+            report.append(rec)
+
+        # 贴标签（黄色赠品在前，橙色提醒在后）
+        for page_idx, items in page_items.items():
+            items = sorted(items, key=lambda x: x[1] != YELLOW)
+            stamp_block(doc[page_idx], pl_pages[page_idx], items)
+
+    output = io.BytesIO()
+    doc.save(output)
+    doc.close()
+
+rep = pd.DataFrame(report)
+n_ok = (rep["状态"].str.startswith("✅")).sum() if len(rep) else 0
+n_chk = (rep["状态"].str.startswith("⚠️")).sum() if len(rep) else 0
+n_info = (rep["状态"].str.startswith("ℹ️")).sum() if len(rep) else 0
+n_none = (rep["状态"].str.startswith("➖")).sum() if len(rep) else 0
+
+# ── Results ─────────────────────────────────────────────────────────────────
+show_cols = ["状态", "slip页码", "需要核对的地方", "B4 Handle", "B4 Tracking后四位",
+             "B4 Order ID", "赠品(款式+库位 尺码)", "备注"]
+_empty = pd.DataFrame(columns=show_cols)
+
+
+def _rows(prefix):
+    return rep[rep["状态"].str.startswith(prefix)][show_cols].reset_index(drop=True) if len(rep) else _empty
+
+
+nvr = Report("B4赠品标注")
+if n_sci_oid:
+    nvr.stop(f"B4 表里 {n_sci_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
+             "这份 CSV 被 Excel 打开保存过，订单号末尾已经丢了，这些行的 Order ID 永远对不上 → 不会喷黄。",
+             fix="回 Lark 重新导出 CSV 直接上传，不要用 Excel 打开后另存。")
+if n_chk:
+    nvr.check("这些赠品没喷黄，请核对",
+              "有一项或两项跟 slip 对不上（或 B4 表款式是空的），slip 对应页已贴橙色「未喷黄·请核对」。",
+              detail=_rows("⚠️"),
+              fix="看「需要核对的地方」：确认是这一单 → 手动放赠品，并把 Lark 里写错的那项改对；不是这一单 → 不用放。")
+_no_t4 = [o for o in orders.values() if not o["t4"]]
+_no_buyer = [o for o in orders.values() if not o["buyer"]]
+if _no_t4 or _no_buyer:
+    nvr.check("slip 上有订单读不到 Tracking 或 Buyer ID",
+              "读不到的那一项永远对不上，这些单就算有赠品也不会喷黄。",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"],
+                                    "读不到": "、".join(x for x, miss in (("Tracking", not o["t4"]), ("Buyer ID", not o["buyer"])) if miss)}
+                                   for o in orders.values() if not o["t4"] or not o["buyer"]]),
+              fix="打开 slip 这几页看一下：如果 B4 表里有这单，手动放赠品。")
+if pages_no_oid:
+    nvr.check(f"slip 有 {len(pages_no_oid)} 页读不到 Order ID",
+              "这几页程序没法匹配，不会喷黄，也不会画数量红框以外的任何标注。",
+              detail=pd.DataFrame({"slip页码": pages_no_oid}),
+              fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
+
+nvr.done("已喷黄", f"{int(n_ok)} 条赠品")
+nvr.done("slip", f"{len(pl_pages)} 页 / {len(orders)} 单")
+if highlighted_qty:
+    nvr.info(f"商品数量 > 1 的 {highlighted_qty} 处已画红框", "打包时注意多拿。")
+if n_info:
+    nvr.info(f"只有一项相同、判定为别的包裹：{int(n_info)} 条",
+             "比如只是 tracking 后四位撞号、或同一个客人的另一个包裹。一般不用管。", detail=_rows("ℹ️"))
+if n_none:
+    nvr.info(f"B4 表里有、但本批 slip 里没有的：{int(n_none)} 条", "多半是之前批次的记录。", detail=_rows("➖"))
+if n_dedup:
+    nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
+nvr.render()
+
+c1, c2 = st.columns(2)
+c1.download_button("⬇️ 下载标注后的 PDF", data=output.getvalue(),
+                   file_name="packing_slip_annotated.pdf", mime="application/pdf", type="primary")
+c2.download_button("⬇️ 下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
+                   file_name="B4_核对清单.csv", mime="text/csv")
+
+st.subheader(f"✅ 程序已标注（喷黄）：{n_ok} 条")
+st.dataframe(_rows("✅"), hide_index=True, width="stretch")
+
+# ── Page Previews ────────────────────────────────────────────────────────────
+if page_items:
+    st.markdown("---")
+    st.subheader(f"📄 已贴标签的页面预览（共 {len(page_items)} 页）")
+    doc2 = fitz.open(stream=output.getvalue(), filetype="pdf")
+    for page_idx in sorted(page_items):
+        items = page_items[page_idx]
+        has_warn = any(c == ORANGE for _, c in items)
+        tags = []
+        if any(c == YELLOW for _, c in items):
+            tags.append("🎁 已喷黄")
+        if has_warn:
+            tags.append("⚠️ 需核对")
+        if page_idx in qty_pages:
+            tags.append("🔴 数量>1")
+        oid = next((o["oid"] for o in orders.values() if page_idx in o["pages"]), "")
+        with st.expander(f"第 {page_idx + 1} 页　Order {oid}　{'　'.join(tags)}",
+                         expanded=has_warn):
+            for text, color in items:
+                (st.warning if color == ORANGE else st.markdown)(
+                    text if color == ORANGE else f"🎁 {text}")
+            pix = doc2[page_idx].get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
+            st.image(pix.tobytes("png"), width="stretch")
+    doc2.close()
