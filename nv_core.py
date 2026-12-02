@@ -314,6 +314,18 @@ def describe(e, with_name=True):
     return f"{nm}{src}{e['at']:%H:%M} {e['who']}"
 
 
+ACCEPTS_AS = {"新款明细": {"产品图册"}}          # 这个输入框也收哪些「长得像别的」的文件
+ACCEPTS_COLS = {"新款明细": {"SKU", "款式英文名称"}}  # 前提：必须有这些列
+
+
+def _cols(raw):
+    try:
+        df = _csv_df(raw)
+        return {str(c).strip() for c in df.columns} if df is not None else set()
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def file_input(kinds, label, key, types=None, optional=False, auto=True):
     """文件输入框：今天已有的文件直接用（可换），没有才让传。返回 HubFile 或 None。
     kinds: 可接受的文件种类（按优先顺序）；也接受单个字符串。"""
@@ -353,6 +365,12 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
     raw = f.getvalue()
     k = identify_file(f.name, raw)
     base = [x for x in kinds if x != "核算后库存"]
+    # 新款明细本来就是从产品图册筛出来导出的，列和图册一样（有 SKU、库位、款式英文名称），
+    # 在新款输入框里传进来就按新款明细收，不当成传错
+    for want in kinds:
+        if k in ACCEPTS_AS.get(want, ()) and ACCEPTS_COLS[want] <= _cols(raw):
+            k = want
+            break
     if k and k not in kinds:
         put_file(k, f.name, raw)
         st.warning(f"这份看起来是「{FILE_KINDS.get(k, {}).get('short', k)}」，不是这里要的「{label}」。"
