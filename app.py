@@ -89,9 +89,15 @@ with st.sidebar:
     elif nv_lark.configured():
         state = nv_lark.new_state()
         _login_states()[state] = time.time()
-        st.markdown(f"<a href='{nv_lark.login_url(state)}' target='_self' style='display:block;text-align:center;"
+        # Streamlit Cloud 把 App 装在 iframe 里：必须让整个页面（_top）跳去 Lark，
+        # 否则 Lark 回跳时在 iframe 里加载，Streamlit 的访问验证会「redirected too many times」
+        _url = nv_lark.login_url(state)
+        st.markdown(f"<a href='{_url}' target='_top' style='display:block;text-align:center;"
                     "padding:8px;border-radius:8px;background:#3370ff;color:white;text-decoration:none;font-weight:600'>"
-                    "用 Lark 登录</a>", unsafe_allow_html=True)
+                    "用 Lark 登录</a>"
+                    f"<div style='text-align:center;font-size:.75rem;margin-top:4px;opacity:.7'>点了没反应？"
+                    f"<a href='{_url}' target='_blank' style='color:inherit'>在新标签页登录</a></div>",
+                    unsafe_allow_html=True)
         st.caption("登录后运行记录自动记到你名下，并能直接读 Lark 表。")
     else:
         st.text_input("👤 你的名字（用于运行记录）", key="nv_operator",
