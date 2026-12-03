@@ -56,7 +56,7 @@ SECTIONS = {
         P("apps/shop_picking.py", "独立站拣货单", "🧾", "shop-picking"),
     ],
     "💧 水单履约": [
-        P("apps/waterlabel.py", "水单（BeeShip 模板 + 拣货发货）", "💧", "waterlabel"),
+        P("apps/waterlabel.py", "水单", "💧", "waterlabel"),
     ],
     "📊 库存": [
         P("apps/inventory_center.py", "① 库存扣减中心", "📦", "inventory"),
@@ -87,8 +87,16 @@ with st.sidebar:
             st.session_state.pop("nv_lark", None)
             st.rerun()
     elif nv_lark.configured():
-        state = nv_lark.new_state()
-        _login_states()[state] = time.time()
+        # 每个浏览器会话只发一个 state，过期（15 分钟）的顺手清掉，
+        # 否则每次页面刷新都新增一条、只有登录成功才删，会越积越多
+        _states, _now = _login_states(), time.time()
+        for _k in [k for k, t in list(_states.items()) if t < _now - 900]:
+            _states.pop(_k, None)
+        state = st.session_state.get("nv_login_state")
+        if not state or state not in _states:
+            state = nv_lark.new_state()
+            _states[state] = _now
+            st.session_state["nv_login_state"] = state
         # Streamlit Cloud 把 App 装在 iframe 里：必须让整个页面（_top）跳去 Lark，
         # 否则 Lark 回跳时在 iframe 里加载，Streamlit 的访问验证会「redirected too many times」
         _url = nv_lark.login_url(state)

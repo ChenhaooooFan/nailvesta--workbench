@@ -30,7 +30,11 @@ import pandas as pd
 import streamlit as st
 
 
+from zoneinfo import ZoneInfo
+
 RUN_HOOKS = []   # 工作台注册的回调：render 时调用 hook(report)
+_LA = ZoneInfo("America/Los_Angeles")
+_INLINE_ROWS = 5  # 核对明细不超过这么多行就直接显示，多了折叠
 
 
 @dataclass
@@ -96,7 +100,8 @@ class Report:
             except Exception:  # noqa: BLE001
                 pass
         st.markdown(_CSS, unsafe_allow_html=True)
-        now = datetime.now().strftime("%m-%d %H:%M")
+        # 服务器是 UTC，统一显示洛杉矶时间（和页头、运行记录一致）
+        now = datetime.now(_LA).strftime("%m-%d %H:%M")
 
         if self.blocked:
             head_cls, head = "nvr-red", f"🔴 结果不能直接用 · 先处理下面 {len(self.blocked)} 个问题"
@@ -104,11 +109,12 @@ class Report:
             head_cls, head = "nvr-orange", f"⚠️ 需要人工核对：{len(self.checks)} 项"
         else:
             head_cls, head = "nvr-green", "✅ 本次没有需要人工核对的，可以直接用"
-        done_txt = "　·　".join(f"{d.title} {d.message}".strip() for d in self.dones)
+        done_html = "".join(f'<div class="nvr-done">✅ {_md(f"{d.title} {d.message}".strip())}</div>'
+                            for d in self.dones)
         st.markdown(
             f'<div class="nvr-banner {head_cls}"><div class="nvr-h">{html.escape(head)}</div>'
-            f'<div class="nvr-sub">{html.escape(self.tool_name)} · 运行于 {now}'
-            + (f'<br>✅ {html.escape(done_txt)}' if done_txt else "") + "</div></div>",
+            f'<div class="nvr-sub">{html.escape(self.tool_name)} · 运行于 {now}（洛杉矶）</div>'
+            + done_html + "</div>",
             unsafe_allow_html=True)
 
         for i, it in enumerate(self.blocked + self.checks, 1):
@@ -122,7 +128,12 @@ class Report:
             st.markdown(f'<div class="nvr-item {"nvr-red" if red else "nvr-orange"}">{body}</div>',
                         unsafe_allow_html=True)
             if it.detail is not None and len(it.detail):
-                st.dataframe(it.detail, hide_index=True, width="stretch")
+                # 明细多的折叠起来，免得一张表把后面的问题挤到很下面
+                if len(it.detail) <= _INLINE_ROWS:
+                    st.dataframe(it.detail, hide_index=True, width="stretch")
+                else:
+                    with st.expander(f"查看全部 {len(it.detail)} 条明细"):
+                        st.dataframe(it.detail, hide_index=True, width="stretch")
 
         if self.n_check:
             ck = self.checklist_df()
@@ -151,7 +162,8 @@ _CSS = """
 <style>
 .nvr-banner{border-radius:8px;padding:14px 18px;margin:4px 0 12px 0;border:1px solid;border-left-width:5px;background:#fff}
 .nvr-h{font-size:1.15rem;font-weight:700;line-height:1.35}
-.nvr-sub{font-size:.85rem;color:#4B5262;margin-top:4px}
+.nvr-sub{font-size:.8rem;color:#6B7280;margin-top:2px}
+.nvr-done{font-size:.88rem;color:#1B2230;margin-top:6px;line-height:1.5}
 .nvr-green{border-color:#BFE6D3;border-left-color:#12B76A;color:#0E5E3F;background:#F6FCF9}
 .nvr-orange{border-color:#F5C98B;border-left-color:#F79009;color:#7A4500;background:#FFFBF4}
 .nvr-red{border-color:#F3B2AC;border-left-color:#F04438;color:#8A1C14;background:#FFF7F6}

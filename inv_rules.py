@@ -297,7 +297,8 @@ def rule_deep_water(df, Y: date, inv: Inventory) -> SourceResult:
 
 
 def rule_unshipped(df, inv: Inventory) -> SourceResult:
-    """未发出包裹｜处理状态=已发货 且 加库存状态=待减库存；排除 Auction / Freebie 追踪。只扣实际发出的款。"""
+    """未发出包裹｜处理状态=已发货 且 加库存状态=待减库存；只算「有原款式、也有换货款式」的，扣换货款式。
+    排除：Auction / Freebie / B4 追款（这类没有原款式，B4 后补的会同步到其它出库，在那边扣）。"""
     res = SourceResult("未发出包裹（已发货·待减库存）")
     for i, r in df.iterrows():
         if not (txt(r.get("处理状态")) == "已发货" and txt(r.get("加库存状态")) == "待减库存"):
@@ -305,19 +306,23 @@ def rule_unshipped(df, inv: Inventory) -> SourceResult:
         row_no = str(i + 2)
         order = txt(r.get("Order ID"))
         reason = txt(r.get("未发出原因"))
-        if re.search("auction|freebie", reason, re.I):
-            res.infos.append({"来源": res.name, "表第几行": row_no, "订单/记录": order,
-                              "说明": f"未发出原因是「{reason}」→ 按规则走其它出库，这里跳过"})
-            continue
+        orig = split_styles(r.get("未发出款式"))
         swap = split_styles(r.get("换货款式"))
-        styles = swap or split_styles(r.get("未发出款式"))
         size = r.get("换货尺码")
-        if not styles:
-            res.problems.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "问题": "没写发出的是哪款 → 没算"})
+        # BIS = B4 追款
+        if not orig or re.search(r"auction|freebie|bis|b4", reason, re.I):
+            why = "没有原款式（Auction / Freebie / BIS·B4 追款）" if not orig else f"未发出原因是「{reason}」"
+            res.infos.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "款式": ", ".join(swap),
+                              "说明": f"{why} → 走其它出库，这里不扣"})
             continue
+        if not swap:
+            res.problems.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "款式": ", ".join(orig),
+                                 "问题": "有原款式但没写换货款式 → 没扣（如果是原款补货后发出，请手动扣）"})
+            continue
+        styles = swap
         res.picked_rows += 1
         for s in styles:
-            _add(res, inv, row_no, order, s, size, -1, note="改发款" if swap else "补货后原款发出")
+            _add(res, inv, row_no, order, s, size, -1, note="改发款")
         res.marks.append({"表": "未发出包裹信息记录表", "表第几行": row_no, "款式": ", ".join(styles),
                           "尺码": txt(size), "要改成": "加库存状态 = 库存已更新"})
     return res
@@ -393,8 +398,14 @@ def rule_backend(tk_files: List[Tuple[str, bytes]], slip_files: List[Tuple[str, 
                 continue
             skus, note = resolve_nail_sku(seller, row["款式(SKU列)"], inv.bases, inv.name_to_base)
             if note:
-                res.problems.append({**base, "数量": row["数量"], "SKU": ",".join(skus),
-                                     "问题": note.replace("⚠️", "").strip() + ("（已按推断扣）" if skus else "（没扣）")})
+                msg = note.replace("⚠️", "").strip()
+                if "请手动扣" in msg:
+                    msg += f" ×{row['数量']}"
+                elif skus:
+                    msg += "（已按推断扣）"
+                else:
+                    msg += "（没扣）"
+                res.problems.append({**base, "数量": row["数量"], "SKU": ",".join(skus), "问题": msg})
             if not skus:
                 if not note:
                     res.infos.append({**base, "数量": row["数量"], "说明": f"配件/赠品/B链 {seller}（库存表没有，不扣）"})

@@ -47,9 +47,9 @@ FILE_KINDS = {
                 users=["① 库存扣减中心", "② TK 后台库存上传", "③ 独立站库存上传"]),
     "B4G1": dict(short="B4 表", how="Lark B4G1 表 → 导出 CSV（不用 filter）", users=["B4 赠品标注", "① 库存扣减中心"]),
     "新普通水单": dict(short="普通水单表", how="Lark 水单表「新普通水单」→ 导出 CSV",
-                  users=["水单（BeeShip 模板 + 拣货发货）", "① 库存扣减中心"]),
+                  users=["水单", "① 库存扣减中心"]),
     "深度达人单": dict(short="深达水单表", how="Lark 水单表「深度达人单」→ 导出 CSV",
-                  users=["水单（BeeShip 模板 + 拣货发货）", "① 库存扣减中心"]),
+                  users=["水单", "① 库存扣减中心"]),
     "达人换货统计表": dict(short="达人换货表", how="Lark 达人换货统计表 → 导出 CSV", users=["① 库存扣减中心"]),
     "其它出库扣减": dict(short="其它出库表", how="Lark 其它出库扣减 → 导出 CSV", users=["① 库存扣减中心"]),
     "未发出包裹信息记录表": dict(short="未发出包裹表", how="Lark 未发出包裹信息记录表 → 导出 CSV", users=["① 库存扣减中心"]),
@@ -65,7 +65,7 @@ FILE_KINDS = {
 LARK_TABLE_KINDS = nv_lark.TABLE_KINDS
 
 # ───────────────────────── 页面登记表 ─────────────────────────
-STEP_ORDER = ["TK 拣货单", "B4 赠品标注", "独立站拣货单", "水单（BeeShip 模板 + 拣货发货）",
+STEP_ORDER = ["TK 拣货单", "B4 赠品标注", "独立站拣货单", "水单",
               "① 库存扣减中心", "② TK 后台库存上传", "③ 独立站库存上传"]
 PAGE_META = {
     "TK 拣货单": dict(section="TK 订单履约", needs=["TikTok List", "产品图册"], tools=["TK拣货单"],
@@ -74,7 +74,7 @@ PAGE_META = {
                     makes="喷好黄的 slip PDF + 核对清单", tip="B4 表用打包前导出的就可以。"),
     "独立站拣货单": dict(section="独立站履约", needs=["独立站 Slip", "产品图册"], tools=["独立站拣货单"],
                    makes="按库位排好的拣货单"),
-    "水单（BeeShip 模板 + 拣货发货）": dict(section="水单履约", needs=["新普通水单", "深度达人单"],
+    "水单": dict(section="水单履约", needs=["新普通水单", "深度达人单"],
                                  tools=["水单", "深达水单USPS", "拣货单&发货单"],
                                  makes="BeeShip 模板 → 拣货单 CSV + 发货单 PDF",
                                  tip="第二步要用填好 Tracking 的表：打完 label 后重新导出一次再传。"),
@@ -150,8 +150,70 @@ section[data-testid="stSidebar"] header, section[data-testid="stSidebar"] [data-
 .nv-alert.info {border-color:#C7D3F8; background:#F6F8FE;} .nv-alert.ok {border-color:#BFE6D3; background:#F3FBF7;}
 .nv-alert .t {font-weight:650; font-size:.88rem; color:#1B2230;} .nv-alert .d {font-size:.8rem; color:#5B6272; margin-top:2px;}
 .nv-sec {font-size:.95rem; font-weight:700; color:#1B2230; margin:14px 0 6px 0;}
+/* 结果区：数字卡片 + 主操作卡（各页统一） */
+.nv-kcard {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:12px 16px; height:100%;}
+.nv-kcard .v {font-size:1.6rem; font-weight:750; line-height:1.2; color:#1B2230; font-variant-numeric:tabular-nums;}
+.nv-kcard .l {font-size:.78rem; color:#7A8190; margin-top:2px;}
+.nv-kcard.warn .v {color:#B54708;} .nv-kcard.bad .v {color:#B42318;} .nv-kcard.ok .v {color:#067647;}
+.nv-action {background:#fff; border:1px solid #E3E6EC; border-left:4px solid #3B5BDB; border-radius:10px;
+  padding:14px 18px; margin:14px 0 8px 0;}
+.nv-action .t {font-size:1.02rem; font-weight:700; color:#1B2230;}
+.nv-action .d {font-size:.85rem; color:#4B5262; margin-top:4px; line-height:1.6;}
+.nv-action code {background:#EEF2FF; color:#3B5BDB; padding:1px 7px; border-radius:4px; font-weight:700; font-size:.9rem;}
+/* st.metric 也做成卡片，和上面一致 */
+[data-testid="stMetric"] {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:10px 16px;}
+[data-testid="stMetricValue"] {font-size:1.6rem; font-weight:750;}
+[data-testid="stMetricLabel"] p {font-size:.78rem; color:#7A8190;}
+/* 上传框统一 */
+[data-testid="stFileUploaderDropzone"] {background-image:none !important;}
+/* 页头「下一步」链接：允许换行，不截断 */
+[data-testid="stPageLink"] a {background:#fff; border:1px solid #C7D3F8; border-radius:8px;}
+[data-testid="stPageLink"] p {white-space:normal !important; overflow:visible !important; text-overflow:clip !important;
+  font-weight:600; color:#3B5BDB;}
+.nv-next-l {font-size:.72rem; color:#7A8190; text-align:left; margin:0 0 2px 4px;}
 </style>
 """
+
+
+def kpis(items):
+    """一排数字卡片。items: [(数字, 说明, 语气)]，语气 = ''/'ok'/'warn'/'bad'。"""
+    cols = st.columns(len(items))
+    for col, it in zip(cols, items):
+        v, label, tone = (list(it) + [""])[:3]
+        col.markdown(f"<div class='nv-kcard {tone}'><div class='v'>{v}</div><div class='l'>{label}</div></div>",
+                     unsafe_allow_html=True)
+
+
+def action_card(title, desc_html=""):
+    """结果区的主操作说明卡（下面紧跟按钮）。"""
+    st.markdown(f"<div class='nv-action'><div class='t'>{title}</div>"
+                + (f"<div class='d'>{desc_html}</div>" if desc_html else "") + "</div>", unsafe_allow_html=True)
+
+
+def copy_button(text: str, label: str, key: str = "", primary: bool = False):
+    """真正能用的复制按钮。st.markdown 里的 <button onclick> 会被 Streamlit 去掉，所以用组件。
+    primary=True 是蓝底主按钮（这一页最主要的操作），否则是白底次按钮。"""
+    import json
+    import streamlit.components.v1 as components
+    bg, fg, bd = ("#3B5BDB", "#fff", "#3B5BDB") if primary else ("#fff", "#1B2230", "#D5D9E0")
+    components.html(f"""
+<style>html,body{{margin:0;padding:0;overflow:hidden}}</style>
+<button id="b" style="width:100%;height:40px;border:1px solid {bd};border-radius:6px;background:{bg};color:{fg};
+ font:600 14px Inter,-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;cursor:pointer">{label}</button>
+<script>
+const t = {json.dumps(text)};
+const b = document.getElementById('b');
+b.onclick = async () => {{
+  let ok = false;
+  try {{ await navigator.clipboard.writeText(t); ok = true; }} catch (e) {{
+    const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    try {{ ok = document.execCommand('copy'); }} catch (e2) {{}} a.remove();
+  }}
+  b.textContent = ok ? '✓ 已复制，去表格里粘贴' : '复制失败，请展开下面手动复制';
+  b.style.background = ok ? '#12B76A' : '#F04438'; b.style.borderColor = b.style.background; b.style.color = '#fff';
+  setTimeout(() => {{ b.textContent = {json.dumps(label)}; b.style.background = '{bg}'; b.style.borderColor = '{bd}'; b.style.color = '{fg}'; }}, 3000);
+}};
+</script><!-- {key} -->""", height=40)
 
 
 def inject_css():
@@ -407,7 +469,7 @@ def page_header(title, pages):
                   "bad": chip(f"今天 {e['ts'][11:16]} 已跑 · 不能直接用", "bad")}[e["status"]]
     step_txt = f"<span class='nv-badge'>第 {no} / {len(STEP_ORDER)} 步</span>" if no else ""
     with st.container():
-        c1, c2 = st.columns([5, 1.25], vertical_alignment="bottom")
+        c1, c2 = st.columns([5, 1.6], vertical_alignment="bottom")
         c1.markdown(
             f"<div class='nv-crumb'>中台工作台 › <b>{meta['section']}</b></div>"
             f"<div class='nv-title'><span class='t'>{title}</span>{step_txt}{status}</div>"
@@ -415,7 +477,8 @@ def page_header(title, pages):
             f"<div class='nv-meta'>产出：{meta['makes']}" + (f"　·　💡 {meta['tip']}" if meta.get("tip") else "") + "</div>",
             unsafe_allow_html=True)
         if nxt and nxt in pages:
-            c2.page_link(pages[nxt], label=f"下一步：{nxt}", icon="➡️")
+            c2.markdown("<div class='nv-next-l'>下一步</div>", unsafe_allow_html=True)
+            c2.page_link(pages[nxt], label=nxt, icon="➡️")
     st.divider()
 
 

@@ -34,11 +34,15 @@ c1.markdown(f"<div class='nv-crumb'>中台工作台 › <b>今日工作台</b></
             f"<span class='nv-badge'>洛杉矶 {now:%m/%d} 周{WEEK} {now:%H:%M}</span></div>"
             f"<div class='nv-meta'>昨天 = {Y:%m/%d}（达人换货、深达水单按昨天算）</div>", unsafe_allow_html=True)
 if next_step and next_step in PAGES:
-    c2.page_link(PAGES[next_step], label=f"下一步：{next_step}", icon="➡️")
+    c2.markdown("<div class='nv-next-l'>下一步</div>", unsafe_allow_html=True)
+    c2.page_link(PAGES[next_step], label=next_step, icon="➡️")
 elif not next_step:
     c2.markdown(C.chip("今天 7 步都做完了 ✓", "ok"), unsafe_allow_html=True)
 if not user:
-    C.hint("👈 先在左下角填上你的名字，运行记录才知道是谁做的。")
+    if nv_lark.configured():
+        C.hint("👈 先点左边栏的「用 Lark 登录」，运行记录才知道是谁做的。")
+    else:
+        C.hint("👈 先在左下角填上你的名字，运行记录才知道是谁做的。")
 st.divider()
 
 # ───────────────────────── 特殊订单预算 ─────────────────────────

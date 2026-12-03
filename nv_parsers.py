@@ -216,6 +216,14 @@ def resolve_nail_sku(seller_raw: str, variation: str, known_bases: Iterable[str]
             return [f"{fixed}-{mt.group(3)}"], f"⚠️ SKU 少一位（{token}）→ 按 {fixed}-{mt.group(3)} 算"
         return [], f"⚠️ SKU 格式不对（{token}），认不出是哪款"
     if "-" not in token:
+        if note and token in known:
+            # 款号在库存表里，但尺码粘在后面（如 NPF027L-）：程序不扣，提示要手动扣哪个 SKU
+            rest = s[m.end():]
+            ms = re.match(r"-?([SML])", rest)
+            parts = [p.strip().upper() for p in (variation or "").split(",") if p.strip()]
+            size = ms.group(1) if ms else next((p for p in reversed(parts) if p in SIZES), "")
+            want = f"{token}-{size}" if size else f"{token}（尺码看不出，请看订单）"
+            return [], f"⚠️ Seller SKU「{seller_raw}」格式不对，程序没扣 → 请手动扣 {want}"
         return [], note                      # 无尺码：配件 / 赠品 / B链等
     code, size = token.split("-", 1)
     parts = parse_code_parts(code)
