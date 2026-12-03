@@ -7,7 +7,7 @@
 #   · 其它出库：当天 + 扣减更新状态为空；更早没扣的单独列出
 #   · B4：履约时间=当天 + 已打包 + 有赠品
 #   · 普通水单：当天（排除客诉类型=深达）；深达水单：前一天
-#   · 未发出包裹：处理状态=已发货 且 加库存状态=待减库存（排除 Auction / Freebie）
+#   · 未发出包裹：处理状态=已发货 且 加库存状态=待减库存；只算有原款式+换货款式的（无原款式=Auction/Freebie/B4 追款，排除）
 #   · 退货入库：处理日期=当天 且 还没加库存
 # 第一阶段只读 Lark：算完给出「请去 Lark 标记已处理」清单，人工勾。
 # 以后接 Lark 用户身份后，「上传总表」换成自动读取，页面其余不变。
@@ -199,7 +199,7 @@ if len(no_sku):
 
 n_add, n_sub = int(inv_out["加回"].sum()), int(inv_out["扣减"].sum())
 nvr.done(f"核算完成：{T:%m/%d}　加回 {n_add} 件　扣减 {n_sub} 件　涉及 {int((net != 0).sum())} 个 SKU",
-         "核算后库存 = 核算前 + 加回 − 扣减。下面「核算后」这一列按库存表原顺序，整列复制粘回 Lark。")
+         "· 核算后库存 = 核算前 + 加回 − 扣减")
 
 # 给首页对账：每份 PDF 这次扣了几件
 _byname = {r["文件"]: r for r in recon}
@@ -215,30 +215,56 @@ if relay_ok:
     C.put_file("核算后库存", f"①核算后库存_{T:%m%d}.csv", _out.to_csv(index=False).encode("utf-8-sig"),
                source="① 算好的")
 
+_col_text = "\n".join("" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"])
+_n_neg = int((inv_out["核算后"] < 0).sum())
+_n_chg = int((net != 0).sum())
+
 with REPORT_SLOT:
-    nvr.render()
-    if relay_ok:
+    if not nvr.blocked:
+        C.kpis([(f"{n_sub:,}", "件扣减"),
+                (f"{n_add:,}", "件加回"),
+                (f"{_n_chg:,}", "个 SKU 有变化"),
+                (f"{_n_neg}", "个 SKU 算完是负数", "bad" if _n_neg else "ok"),
+                (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
+        C.action_card(f"📤 把核算后库存粘回 Lark（{len(inv_out)} 行）",
+                      "复制下面这一列，粘到 Lark 库存表的「当前库存」列第一行，<b>顺序和库存表一致</b>。"
+                      + ("<br>已经自动交给 ② TK 后台库存上传、③ 独立站库存上传，那两页直接用，不用再导出库存表。"
+                         if relay_ok else
+                         ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ② ③。" if T != la_today else "")))
+        b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
+        with b1:
+            C.copy_button(_col_text, f"📋 复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)
+        _xlsx_slot = b2.empty()
         _p = st.session_state.get("nv_pages", {})
-        st.success("核算后库存已经交给 ② TK 后台库存上传、③ 独立站库存上传，那两页会直接用，不用再导出库存表。"
-                   "**下面这一列仍然要粘回 Lark 库存表**（Lark 是标准数据）。")
-        if "② TK 后台库存上传" in _p:
-            st.page_link(_p["② TK 后台库存上传"], label="下一步：② TK 后台库存上传", icon="➡️")
-    elif T != la_today:
-        st.info("核算日不是今天，这次结果不会自动交给 ② ③。")
+        if relay_ok and "② TK 后台库存上传" in _p:
+            b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon="➡️")
+        with st.expander(f"查看这一列（{len(inv_out)} 行，复制不了时用右上角图标手动复制）"):
+            st.code(_col_text, language="text", height=280)
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+    nvr.render()
 
 # ───────────────────────── 6. 页面 ─────────────────────────
 st.subheader("各来源取数一览")
 st.dataframe(pd.DataFrame(overview), hide_index=True, width="stretch")
-if recon:
-    with st.expander("后台订单 PDF 对账"):
-        st.dataframe(pd.DataFrame(recon), hide_index=True, width="stretch")
+if recon or tk_slip or bad_pdf:
+    st.subheader("后台订单 PDF：份数和件数")
+    _rc = pd.DataFrame(recon) if recon else pd.DataFrame(columns=["文件", "类型", "PDF 标注件数", "程序读到", "对账"])
+    _parts = []
+    for _t in ("TikTok List", "独立站 Slip"):
+        _g = _rc[_rc["类型"] == _t]
+        _parts.append(f"<b>{_t}</b> {len(_g)} 份 · 共 {int(pd.to_numeric(_g['程序读到'], errors='coerce').fillna(0).sum())} 件")
+    if tk_slip:
+        _parts.append(f"TikTok Packing Slip {len(tk_slip)} 份（不扣）")
+    if bad_pdf:
+        _parts.append(f"认不出的 PDF {len(bad_pdf)} 份（没扣）")
+    C.hint("这次扣库存用了：" + "　｜　".join(_parts) + "。<b>和今天实际导出的份数对一下</b>，少了或多了就回去检查勾选。")
+    if len(_rc):
+        st.dataframe(_rc, hide_index=True, width="stretch")
 
-st.subheader(f"📋 核算后库存（{len(inv_out)} 行，按库存表原顺序）→ 整列复制粘回 Lark")
-st.code("\n".join("" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"]), language="text")
-
+st.subheader("库存变化明细")
 view = inv_out[["__name", "SKU编码", "核算前", "加回", "扣减", "核算后"]].rename(columns={"__name": "款名"})
 only = st.checkbox("只看今天有变化的", value=True)
-st.dataframe(view[(view["加回"] > 0) | (view["扣减"] > 0)] if only else view, hide_index=True, width="stretch")
+st.dataframe(view[(view["加回"] > 0) | (view["扣减"] > 0)] if only else view, hide_index=True, width="stretch", height=360)
 
 if len(moves):
     with st.expander(f"每一件是怎么算的（{len(moves)} 条明细）"):
@@ -255,6 +281,8 @@ with pd.ExcelWriter(out, engine="openpyxl") as w:
     if len(ck):
         ck.to_excel(w, index=False, sheet_name="需要核对")
     pd.DataFrame(overview).to_excel(w, index=False, sheet_name="各来源取数")
-st.download_button("⬇️ 下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(),
-                   file_name=f"库存核算_{T:%m%d}.xlsx",
-                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+_dl = dict(file_name=f"库存核算_{T:%m%d}.xlsx", on_click="ignore",
+           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+if not nvr.blocked:
+    _xlsx_slot.download_button("⬇️ 下载核算记录 Excel", out.getvalue(), width="stretch", **_dl)
+st.download_button("⬇️ 下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(), key="inv_xlsx_bottom", **_dl)

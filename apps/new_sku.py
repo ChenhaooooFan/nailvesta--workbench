@@ -429,4 +429,4 @@ with col_b:
                        width="stretch")
 
 with st.expander("👀 预览生成的 sku_data.py"):
-    st.code(new_code, language="python")
+    st.code(new_code, language="python", height=360)

@@ -43,343 +43,49 @@ from nv_report import Report
 
 CSS = """
 <style>
-    
-        /* === 主容器 === */
-    /* === Hero 标题区 === */
-    .hero-wrap {
-        background: linear-gradient(135deg, #ffffff 0%, #FFFFFF 50%, #F3F5FB 100%);
-        border-radius: 28px;
-        padding: 40px 48px;
-        margin-bottom: 28px;
-        box-shadow:
-            0 4px 24px rgba(232, 165, 180, 0.12),
-            0 1px 3px rgba(232, 165, 180, 0.08);
-        border: 1px solid rgba(232, 165, 180, 0.18);
-        position: relative;
-        overflow: hidden;
-    }
-    .hero-wrap::before {
-        content: '';
-        position: absolute;
-        top: -50%;
-        right: -10%;
-        width: 300px;
-        height: 300px;
-        background: radial-gradient(circle, rgba(255, 200, 215, 0.25) 0%, transparent 70%);
-        pointer-events: none;
-    }
-    .hero-title {
-        font-size: 34px;
-        font-weight: 700;
-        background: linear-gradient(135deg, #3B5BDB 0%, #3B5BDB 50%, #5B6272 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
-        margin: 0 0 8px 0;
-        letter-spacing: -0.5px;
-        position: relative;
-    }
-    .hero-subtitle {
-        font-size: 15px;
-        color: #6B7280;
-        margin: 0;
-        font-weight: 400;
-        letter-spacing: 0.2px;
-        position: relative;
-    }
-    .hero-tag {
-        display: inline-block;
-        background: linear-gradient(135deg, #DCE3F7 0%, #E8EDFB 100%);
-        color: #2F49B3;
-        padding: 4px 12px;
-        border-radius: 12px;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.5px;
-        margin-bottom: 14px;
-        text-transform: uppercase;
-    }
-    /* === 卡片样式 === */
-    .nv-card {
-        background: white;
-        border-radius: 20px;
-        padding: 24px 28px;
-        margin-bottom: 18px;
-        box-shadow: 0 2px 12px rgba(232, 165, 180, 0.08);
-        border: 1px solid rgba(232, 165, 180, 0.12);
-    }
-    /* === 维护提醒条 === */
-    .reminder-bar {
-        background: linear-gradient(90deg, #fef5e7 0%, #fef0f0 100%);
-        border-left: 4px solid #e8a5a5;
-        border-radius: 12px;
-        padding: 12px 18px;
-        margin-bottom: 22px;
-        font-size: 13px;
-        color: #7a5a5e;
-        line-height: 1.6;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .reminder-bar code {
-        background: rgba(212, 132, 154, 0.12);
-        color: #2F49B3;
-        padding: 1px 7px;
-        border-radius: 5px;
-        font-size: 12px;
-        font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
-    }
-    /* === 文件上传区美化 === */
-    [data-testid="stFileUploader"] {
-        background: linear-gradient(135deg, #ffffff 0%, #FFFFFF 100%);
-        border-radius: 16px;
-        padding: 4px;
-    }
-    [data-testid="stFileUploader"] section {
-        background: rgba(255, 245, 247, 0.5) !important;
-        border: 2px dashed rgba(212, 132, 154, 0.35) !important;
-        border-radius: 14px !important;
-        padding: 24px !important;
-        transition: all 0.3s ease;
-    }
-    [data-testid="stFileUploader"] section:hover {
-        border-color: rgba(212, 132, 154, 0.6) !important;
-        background: rgba(255, 235, 240, 0.4) !important;
-    }
-    [data-testid="stFileUploader"] button {
-        background: linear-gradient(135deg, #e8a5a5 0%, #3B5BDB 100%) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 10px !important;
-        padding: 8px 18px !important;
-        font-weight: 500 !important;
-        font-size: 13px !important;
-        box-shadow: 0 2px 6px rgba(212, 132, 154, 0.25) !important;
-        transition: all 0.2s ease !important;
-    }
-    [data-testid="stFileUploader"] button:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 4px 10px rgba(212, 132, 154, 0.35) !important;
-    }
-    [data-testid="stFileUploaderFile"] {
-        background: linear-gradient(135deg, #F3F4F7 0%, #F7F8FA 100%);
-        border-radius: 10px;
-        padding: 8px 12px !important;
-    }
-    /* === Radio 美化 === */
-    [data-testid="stRadio"] label {
-        font-size: 14px !important;
-        color: #1B2230 !important;
-        font-weight: 500 !important;
-    }
-    [data-testid="stRadio"] [role="radiogroup"] {
-        gap: 8px !important;
-    }
-    [data-testid="stRadio"] [role="radiogroup"] label {
-        background: white;
-        padding: 8px 16px;
-        border-radius: 10px;
-        border: 1px solid rgba(212, 132, 154, 0.2);
-        transition: all 0.2s ease;
-        cursor: pointer;
-    }
-    [data-testid="stRadio"] [role="radiogroup"] label:hover {
-        border-color: rgba(212, 132, 154, 0.5);
-        background: #FFFFFF;
-    }
-    /* === KPI 数字卡 === */
-    .kpi-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-        gap: 14px;
-        margin-bottom: 20px;
-    }
-    .kpi-card {
-        background: white;
-        border-radius: 16px;
-        padding: 18px 22px;
-        border: 1px solid rgba(232, 165, 180, 0.12);
-        box-shadow: 0 2px 10px rgba(232, 165, 180, 0.06);
-        transition: all 0.2s ease;
-    }
-    .kpi-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 6px 18px rgba(232, 165, 180, 0.14);
-    }
-    .kpi-label {
-        font-size: 11px;
-        color: #8A90A0;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        font-weight: 600;
-        margin-bottom: 6px;
-    }
-    .kpi-value {
-        font-size: 30px;
-        font-weight: 700;
-        color: #1B2230;
-        line-height: 1;
-        margin-bottom: 4px;
-        letter-spacing: -0.5px;
-    }
-    .kpi-sub {
-        font-size: 12px;
-        color: #8A90A0;
-        font-weight: 400;
-    }
-    .kpi-card.success { border-left: 4px solid #a8d5ba; }
-    .kpi-card.success .kpi-value { color: #4a8061; }
-    .kpi-card.primary { border-left: 4px solid #3B5BDB; }
-    .kpi-card.primary .kpi-value { color: #2F49B3; }
-    .kpi-card.muted { border-left: 4px solid #D1D5DB; }
-    .kpi-card.warning { border-left: 4px solid #e8c587; }
-    .kpi-card.warning .kpi-value { color: #b58a3a; }
-    .kpi-card.bchain { border-left: 4px solid #a5c8e8; }
-    .kpi-card.bchain .kpi-value { color: #3a6a8a; }
-    /* === 对账状态条 === */
-    .status-bar {
-        border-radius: 16px;
-        padding: 16px 22px;
-        margin: 12px 0 22px 0;
-        font-weight: 500;
-        font-size: 14px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-    .status-bar.success {
-        background: linear-gradient(135deg, #f0f9f3 0%, #e6f5ec 100%);
-        color: #4a8061;
-        border: 1px solid rgba(168, 213, 186, 0.4);
-    }
-    .status-bar.error {
-        background: linear-gradient(135deg, #fef0f0 0%, #fde6e6 100%);
-        color: #b85a5a;
-        border: 1px solid rgba(232, 165, 165, 0.4);
-    }
-    .status-bar.warning {
-        background: linear-gradient(135deg, #fef9ec 0%, #fdf3d9 100%);
-        color: #8a6a2a;
-        border: 1px solid rgba(232, 197, 135, 0.4);
-    }
-    .status-bar.info {
-        background: linear-gradient(135deg, #F3F4F7 0%, #E3E6EC 100%);
-        color: #6a4f60;
-        border: 1px solid rgba(180, 150, 170, 0.3);
-    }
-    .status-icon {
-        font-size: 20px;
-    }
-    /* === 明细块小标题 === */
-    .detail-section {
-        background: linear-gradient(135deg, #FFFFFF 0%, #F7F8FA 100%);
-        border-radius: 12px;
-        padding: 14px 18px;
-        margin: 12px 0;
-        border: 1px solid rgba(232, 165, 180, 0.1);
-    }
-    .detail-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 5px 0;
-        font-size: 13px;
-        color: #1B2230;
-    }
-    .detail-row:not(:last-child) {
-        border-bottom: 1px dashed rgba(212, 132, 154, 0.18);
-    }
-    .detail-label { color: #6B7280; }
-    .detail-value { font-weight: 600; color: #1B2230; }
-    .detail-value.pink { color: #2F49B3; }
-    .detail-value.blue { color: #3a6a8a; }
-    .detail-section-title {
-        font-size: 12px;
-        font-weight: 700;
-        color: #2F49B3;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        margin-bottom: 8px;
-    }
-    /* === DataFrame 表格美化 === */
-    [data-testid="stDataFrame"] {
-        border-radius: 16px;
-        overflow: hidden;
-        border: 1px solid rgba(232, 165, 180, 0.18);
-        box-shadow: 0 2px 12px rgba(232, 165, 180, 0.06);
-    }
-    /* === 下载按钮 === */
-    [data-testid="stDownloadButton"] button {
-        background: linear-gradient(135deg, #3B5BDB 0%, #3B5BDB 100%) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 12px !important;
-        padding: 10px 24px !important;
-        font-weight: 600 !important;
-        font-size: 14px !important;
-        box-shadow: 0 3px 10px rgba(196, 110, 137, 0.25) !important;
-        transition: all 0.25s ease !important;
-        letter-spacing: 0.3px;
-    }
-    [data-testid="stDownloadButton"] button:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 6px 16px rgba(196, 110, 137, 0.35) !important;
-    }
-    /* === Streamlit 默认 alert 美化兜底 === */
-    [data-testid="stAlert"] {
-        border-radius: 14px !important;
-        border: none !important;
-    }
-    /* === 分隔线 === */
-    .nv-divider {
-        height: 1px;
-        background: linear-gradient(90deg, transparent 0%, rgba(212, 132, 154, 0.25) 50%, transparent 100%);
-        margin: 28px 0;
-        border: none;
-    }
-    /* === 段落小标题 === */
-    .section-header {
-        font-size: 18px;
-        font-weight: 700;
-        color: #1B2230;
-        margin: 24px 0 14px 0;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .section-header::before {
-        content: '';
-        width: 4px;
-        height: 18px;
-        background: linear-gradient(180deg, #3B5BDB 0%, #3B5BDB 100%);
-        border-radius: 2px;
-    }
-    /* === B链产品区域 === */
-    .bchain-wrap {
-        background: linear-gradient(135deg, #f0f6fb 0%, #e8f2f8 100%);
-        border-radius: 20px;
-        padding: 24px 28px;
-        margin-top: 8px;
-        border: 1px solid rgba(165, 200, 232, 0.35);
-        box-shadow: 0 2px 12px rgba(100, 160, 210, 0.07);
-    }
-    .bchain-header {
-        font-size: 18px;
-        font-weight: 700;
-        color: #2e5f80;
-        margin: 0 0 16px 0;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .bchain-header::before {
-        content: '';
-        width: 4px;
-        height: 18px;
-        background: linear-gradient(180deg, #6baed4 0%, #3a82aa 100%);
-        border-radius: 2px;
-    }
+/* 和工作台统一：白底卡片、浅灰边框、10px 圆角、蓝色主色，不用渐变和粉色阴影。
+   通用控件（上传框、按钮、表格、提示）不在这里覆盖，用 nv_core 的全站样式。 */
+.hero-wrap {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:16px 20px; margin-bottom:14px;}
+.hero-title {font-size:1.2rem; font-weight:700; color:#1B2230; margin:0 0 4px 0;}
+.hero-subtitle {font-size:.85rem; color:#6B7280; margin:0;}
+.hero-tag {display:inline-block; background:#E8EDFB; color:#3B5BDB; padding:2px 8px; border-radius:4px;
+  font-size:.72rem; font-weight:700; margin-bottom:8px;}
+.nv-card {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:16px 20px; margin-bottom:14px;}
+.reminder-bar {background:#F6F8FE; border:1px solid #C7D3F8; border-left:4px solid #3B5BDB; border-radius:8px;
+  padding:10px 14px; margin-bottom:14px; font-size:.85rem; color:#4B5262; line-height:1.6;
+  display:flex; align-items:center; gap:10px;}
+.reminder-bar code {background:#EEF2FF; color:#3B5BDB; padding:1px 6px; border-radius:4px; font-size:.8rem;}
+/* KPI 数字卡：同 nv-kcard */
+.kpi-grid {display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:16px;}
+.kpi-card {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:12px 16px;}
+.kpi-label {font-size:.78rem; color:#7A8190; margin-bottom:2px;}
+.kpi-value {font-size:1.6rem; font-weight:750; color:#1B2230; line-height:1.2; font-variant-numeric:tabular-nums;}
+.kpi-sub {font-size:.75rem; color:#8A90A0;}
+.kpi-card.success .kpi-value {color:#067647;}
+.kpi-card.primary .kpi-value {color:#3B5BDB;}
+.kpi-card.warning .kpi-value {color:#B54708;}
+.kpi-card.bchain .kpi-value {color:#3a6a8a;}
+/* 对账状态条：同 nv-alert */
+.status-bar {border-radius:8px; padding:10px 14px; margin:10px 0 16px 0; font-weight:600; font-size:.9rem;
+  display:flex; align-items:center; gap:10px; border:1px solid;}
+.status-bar.success {background:#F3FBF7; border-color:#BFE6D3; color:#0E5E3F;}
+.status-bar.error {background:#FFF6F5; border-color:#F3B2AC; color:#8A1C14;}
+.status-bar.warning {background:#FFFAF2; border-color:#F5C98B; color:#7A4500;}
+.status-bar.info {background:#F6F8FE; border-color:#C7D3F8; color:#3B5BDB;}
+.status-icon {font-size:1.1rem;}
+.detail-section {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:12px 16px; margin:10px 0;}
+.detail-row {display:flex; justify-content:space-between; align-items:center; padding:5px 0; font-size:.85rem; color:#1B2230;}
+.detail-row:not(:last-child) {border-bottom:1px dashed #E3E6EC;}
+.detail-label {color:#6B7280;}
+.detail-value {font-weight:600; color:#1B2230;}
+.detail-value.pink {color:#3B5BDB;} .detail-value.blue {color:#3a6a8a;}
+.detail-section-title {font-size:.78rem; font-weight:700; color:#3B5BDB; margin-bottom:6px;}
+.nv-divider {height:1px; background:#E3E6EC; margin:20px 0; border:none;}
+.section-header {font-size:.95rem; font-weight:700; color:#1B2230; margin:16px 0 8px 0; display:flex; align-items:center; gap:8px;}
+.section-header::before {content:''; width:3px; height:14px; background:#3B5BDB; border-radius:2px;}
+.bchain-wrap {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:16px 20px; margin-top:8px;}
+.bchain-header {font-size:.95rem; font-weight:700; color:#1B2230; margin:0 0 10px 0; display:flex; align-items:center; gap:8px;}
+.bchain-header::before {content:''; width:3px; height:14px; background:#3a82aa; border-radius:2px;}
 </style>
 """
 

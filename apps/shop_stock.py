@@ -14,6 +14,8 @@ from datetime import datetime
 from typing import Dict, List, Tuple
 
 import pandas as pd
+import html
+
 import streamlit as st
 
 import nv_core as C
@@ -530,112 +532,111 @@ if real_file and shopify_file:
                 _r.render()
             st.stop()
 
-        st.subheader("1. 检查文件字段")
-        with st.expander("真实库存文件预览", expanded=False):
-            st.dataframe(real_df.head(20), width="stretch")
-        with st.expander("Shopify 文件预览", expanded=False):
-            st.dataframe(shopify_df.head(20), width="stretch")
+        with st.expander("⚙️ 高级设置（程序已经自动选好，一般不用动）", expanded=False):
+            st.markdown("<div class='nv-sec'>文件预览</div>", unsafe_allow_html=True)
+            _pv1, _pv2 = st.tabs(["库存表", "Shopify 文件"])
+            _pv1.dataframe(real_df.head(20), width="stretch")
+            _pv2.dataframe(shopify_df.head(20), width="stretch")
 
-        st.subheader("2. 设置匹配规则")
-        real_labels = labeled_columns(real_df)
-        shopify_labels = labeled_columns(shopify_df)
+            st.markdown("<div class='nv-sec'>匹配规则</div>", unsafe_allow_html=True)
+            real_labels = labeled_columns(real_df)
+            shopify_labels = labeled_columns(shopify_df)
 
-        c1, c2, c3, c4 = st.columns(4)
+            c1, c2, c3, c4 = st.columns(4)
 
-        with c1:
-            real_sku_label = st.selectbox(
-                "真实库存 SKU 列",
-                real_labels,
-                index=find_default_label(real_df, ["SKU编码", "SKU", "sku"], preferred_letter="C"),
-            )
-            real_sku_col = label_to_column(real_sku_label)
+            with c1:
+                real_sku_label = st.selectbox(
+                    "真实库存 SKU 列",
+                    real_labels,
+                    index=find_default_label(real_df, ["SKU编码", "SKU", "sku"], preferred_letter="C"),
+                )
+                real_sku_col = label_to_column(real_sku_label)
 
-        with c2:
-            real_stock_label = st.selectbox(
-                "真实库存数量列",
-                real_labels,
-                index=find_default_label(real_df, ["当前库存", "库存", "Stock", "Quantity", "Qty"], preferred_letter="E"),
-            )
-            real_stock_col = label_to_column(real_stock_label)
+            with c2:
+                real_stock_label = st.selectbox(
+                    "真实库存数量列",
+                    real_labels,
+                    index=find_default_label(real_df, ["当前库存", "库存", "Stock", "Quantity", "Qty"], preferred_letter="E"),
+                )
+                real_stock_col = label_to_column(real_stock_label)
 
-        with c3:
-            shopify_sku_label = st.selectbox(
-                "Shopify SKU 列",
-                shopify_labels,
-                index=find_default_label(shopify_df, ["SKU"], preferred_letter="I"),
-            )
-            shopify_sku_col = label_to_column(shopify_sku_label)
+            with c3:
+                shopify_sku_label = st.selectbox(
+                    "Shopify SKU 列",
+                    shopify_labels,
+                    index=find_default_label(shopify_df, ["SKU"], preferred_letter="I"),
+                )
+                shopify_sku_col = label_to_column(shopify_sku_label)
 
-        if "Location" not in shopify_df.columns:
-            st.error("Shopify 文件缺少 Location 列，无法按仓库更新。")
-            st.stop()
-
-        with c4:
-            locations = (
-                shopify_df["Location"]
-                .astype(str)
-                .str.strip()
-                .replace("", pd.NA)
-                .dropna()
-                .drop_duplicates()
-                .tolist()
-            )
-            default_location_index = locations.index("515 S Flower St") if "515 S Flower St" in locations else 0
-            target_location = st.selectbox("Shopify 目标 Location", locations, index=default_location_index)
-
-        st.subheader("3. 选择要写入 Shopify 的列")
-        mode = st.radio(
-            "写入模式",
-            [
-                "推荐：只写入 On hand (new) / S列，用于 Shopify Import",
-                "自定义：手动选择要写入的 Shopify 列（例如 Q/R）",
-            ],
-            index=0,
-        )
-
-        if mode.startswith("推荐"):
-            if "On hand (new)" not in shopify_df.columns:
-                st.error("Shopify 文件里没有 `On hand (new)` 列。请确认你导出的是 Inventory CSV 的 All states 格式。")
-                st.stop()
-            target_update_cols = ["On hand (new)"]
-            st.info("当前会把真实库存写入 Shopify 的 `On hand (new)` 列。你的文件里这是 S 列。")
-        else:
-            default_custom_indexes = []
-            for i, col in enumerate(shopify_df.columns):
-                if excel_col_name(i) in ["Q", "R"]:
-                    default_custom_indexes.append(i)
-            selected_labels = st.multiselect(
-                "选择要被真实库存覆盖的 Shopify 列",
-                shopify_labels,
-                default=[shopify_labels[i] for i in default_custom_indexes],
-            )
-            target_update_cols = [label_to_column(label) for label in selected_labels]
-            risky_cols = {"Available (not editable)", "Committed (not editable)", "Unavailable (not editable)", "Incoming (not editable)", "On hand (current)"}
-            if any(col in risky_cols for col in target_update_cols):
-                st.warning("你选择了 Shopify 标注为 not editable/current 的列。用于视觉核对可以，但正式导入 Shopify 建议只写 `On hand (new)`。")
-            if not target_update_cols:
-                st.error("请至少选择一个要写入的 Shopify 列。")
+            if "Location" not in shopify_df.columns:
+                st.error("Shopify 文件缺少 Location 列，无法按仓库更新。")
                 st.stop()
 
-        adv1, adv2 = st.columns(2)
-        with adv1:
-            allow_duplicate_shopify_sku = st.checkbox(
-                "允许 Shopify 重复 SKU 也更新到所有相同行",
-                value=False,
-                help="默认不勾选。重复 SKU 容易导致库存更新到多个不同 variant。",
-            )
-        with adv2:
-            output_only_updated_rows = st.checkbox(
-                "只输出成功匹配并更新的行",
-                value=True,
-                help="建议保持勾选，上传 Shopify 的文件更干净。",
+            with c4:
+                locations = (
+                    shopify_df["Location"]
+                    .astype(str)
+                    .str.strip()
+                    .replace("", pd.NA)
+                    .dropna()
+                    .drop_duplicates()
+                    .tolist()
+                )
+                default_location_index = locations.index("515 S Flower St") if "515 S Flower St" in locations else 0
+                target_location = st.selectbox("Shopify 目标 Location", locations, index=default_location_index)
+
+            st.markdown("<div class='nv-sec'>写入哪一列</div>", unsafe_allow_html=True)
+            mode = st.radio(
+                "写入模式",
+                [
+                    "推荐：只写入 On hand (new) / S列，用于 Shopify Import",
+                    "自定义：手动选择要写入的 Shopify 列（例如 Q/R）",
+                ],
+                index=0,
             )
 
+            if mode.startswith("推荐"):
+                if "On hand (new)" not in shopify_df.columns:
+                    st.error("Shopify 文件里没有 `On hand (new)` 列。请确认你导出的是 Inventory CSV 的 All states 格式。")
+                    st.stop()
+                target_update_cols = ["On hand (new)"]
+            else:
+                default_custom_indexes = []
+                for i, col in enumerate(shopify_df.columns):
+                    if excel_col_name(i) in ["Q", "R"]:
+                        default_custom_indexes.append(i)
+                selected_labels = st.multiselect(
+                    "选择要被真实库存覆盖的 Shopify 列",
+                    shopify_labels,
+                    default=[shopify_labels[i] for i in default_custom_indexes],
+                )
+                target_update_cols = [label_to_column(label) for label in selected_labels]
+                risky_cols = {"Available (not editable)", "Committed (not editable)", "Unavailable (not editable)", "Incoming (not editable)", "On hand (current)"}
+                if any(col in risky_cols for col in target_update_cols):
+                    st.warning("你选择了 Shopify 标注为 not editable/current 的列。用于视觉核对可以，但正式导入 Shopify 建议只写 `On hand (new)`。")
+                if not target_update_cols:
+                    st.error("请至少选择一个要写入的 Shopify 列。")
+                    st.stop()
+
+            adv1, adv2 = st.columns(2)
+            with adv1:
+                allow_duplicate_shopify_sku = st.checkbox(
+                    "允许 Shopify 重复 SKU 也更新到所有相同行",
+                    value=False,
+                    help="默认不勾选。重复 SKU 容易导致库存更新到多个不同 variant。",
+                )
+            with adv2:
+                output_only_updated_rows = st.checkbox(
+                    "只输出成功匹配并更新的行",
+                    value=True,
+                    help="建议保持勾选，上传 Shopify 的文件更干净。",
+                )
+
+
+        # 设置一变就自动重新生成，不用再点按钮
         _sig = (hash(real_file.getvalue()), hash(shopify_file.getvalue()), real_sku_col, real_stock_col,
                 shopify_sku_col, target_location, tuple(target_update_cols), allow_duplicate_shopify_sku, output_only_updated_rows)
         if st.session_state.get("siu_sig") != _sig:
-            st.session_state.pop("siu_result", None)
-        if st.button("生成 Shopify 导入 CSV", type="primary"):
             st.session_state["siu_sig"] = _sig
             st.session_state["siu_result"] = build_inventory_file(
                 real_inventory_df=real_df,
@@ -649,45 +650,40 @@ if real_file and shopify_file:
                 allow_duplicate_shopify_sku=allow_duplicate_shopify_sku,
                 output_only_updated_rows=output_only_updated_rows,
             )
-            st.session_state["siu_time"] = datetime.now().strftime("%Y%m%d_%H%M")
+            st.session_state["siu_time"] = C.now_la().strftime("%Y%m%d_%H%M")
 
-        if st.session_state.get("siu_result") is not None:
-            output_df, exceptions_df, summary = st.session_state["siu_result"]
-            nvr = Report("独立站库存上传")
-            build_report(nvr, real_df, shopify_df, real_sku_col, real_stock_col, shopify_sku_col, target_location,
-                         target_update_cols, allow_duplicate_shopify_sku, output_only_updated_rows, summary, output_df)
-            with REPORT_SLOT:
-                nvr.render()
+        output_df, exceptions_df, summary = st.session_state["siu_result"]
+        nvr = Report("独立站库存上传")
+        build_report(nvr, real_df, shopify_df, real_sku_col, real_stock_col, shopify_sku_col, target_location,
+                     target_update_cols, allow_duplicate_shopify_sku, output_only_updated_rows, summary, output_df)
+        date_str = st.session_state.get("siu_time", C.now_la().strftime("%Y%m%d_%H%M"))
+        with REPORT_SLOT:
+            if not nvr.blocked:
+                C.kpis([(f"{summary['updated_rows']:,}", "行会更新"),
+                        (f"{summary['updated_unique_skus']:,}", "个 SKU"),
+                        (f"{summary['exception_rows']:,}", "行异常", "warn" if summary["exception_rows"] else "ok"),
+                        (f"{summary['duplicate_shopify_skus']:,}", "个 Shopify 重复 SKU",
+                         "warn" if summary["duplicate_shopify_skus"] else ""),
+                        (f"{summary['shopify_skus_not_found_in_real_inventory']:,}", "个 Shopify 有、库存表没有")])
+                C.action_card("📤 上传到 Shopify",
+                              f"下载导入文件 → Shopify 后台 <b>Products → Inventory → Import</b> 上传。"
+                              f"写入的是 <code>{html.escape(', '.join(target_update_cols))}</code>，"
+                              f"Location：<code>{html.escape(str(target_location))}</code>。")
+                d1, d2, _ = st.columns([1.3, 1, 1])
+                d1.download_button("⬇️ 下载 Shopify 导入 CSV", dataframe_to_csv_bytes(output_df), type="primary",
+                                   width="stretch", on_click="ignore",
+                                   file_name=f"shopify_inventory_import_{date_str}.csv", mime="text/csv")
+                d2.download_button("异常报告 CSV", dataframe_to_csv_bytes(exceptions_df), width="stretch",
+                                   on_click="ignore",
+                                   file_name=f"shopify_inventory_exception_report_{date_str}.csv", mime="text/csv")
+                st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+            nvr.render()
 
-            st.success("已生成。请先看页面最上方的汇报栏，再上传 Shopify。")
-
-            m1, m2, m3, m4, m5 = st.columns(5)
-            m1.metric("更新行数", summary["updated_rows"])
-            m2.metric("更新 SKU 数", summary["updated_unique_skus"])
-            m3.metric("异常行数", summary["exception_rows"])
-            m4.metric("Shopify 重复 SKU 数", summary["duplicate_shopify_skus"])
-            m5.metric("Shopify 有但真实库存无", summary["shopify_skus_not_found_in_real_inventory"])
-
-            st.markdown("### Shopify Import CSV 预览")
-            st.dataframe(output_df.head(100), width="stretch")
-
-            date_str = st.session_state.get("siu_time", datetime.now().strftime("%Y%m%d_%H%M"))
-            st.download_button(
-                label="下载 Shopify Import CSV",
-                data=dataframe_to_csv_bytes(output_df),
-                file_name=f"shopify_inventory_import_{date_str}.csv",
-                mime="text/csv",
-            )
-
-            st.markdown("### 异常报告预览（英文原版明细，汇报栏里已经翻译成要做什么）")
-            st.dataframe(exceptions_df.head(200).astype(str), width="stretch")
-            st.download_button(
-                label="下载异常报告 CSV",
-                data=dataframe_to_csv_bytes(exceptions_df),
-                file_name=f"shopify_inventory_exception_report_{date_str}.csv",
-                mime="text/csv",
-            )
-
+        t1, t2 = st.tabs([f"导入文件预览（{len(output_df)} 行）", f"异常明细（{len(exceptions_df)} 行，英文原版）"])
+        with t1:
+            st.dataframe(output_df.head(200), width="stretch", hide_index=True, height=360)
+        with t2:
+            st.dataframe(exceptions_df.head(500).astype(str), width="stretch", hide_index=True, height=360)
 
     except Exception as exc:
         st.exception(exc)

@@ -12,6 +12,8 @@
 #   · 不带尺码的商品（如 NVP001 推杆笔、NAG001 甲胶）是正常要核库存的商品：库存表里没有时列入核对
 #   · 库存表同一个 SKU 写了两行且数不一样、TikTok 上 SKU 写法不对（如 NOX043-S-M）→ 列入核对
 #   · 其余计算（单品、bundle 取最小、B链配件/拍卖/盲盒/赠品保留原值）与旧版完全一致
+import html
+
 import streamlit as st
 
 import nv_core as C
@@ -314,8 +316,7 @@ def main():
                  "常见原因：库存表传错了（不是当天的产品库存表）。", fix="重新从 Lark 导出产品库存表再上传。")
     else:
         nvr.done(f"已生成库存列：{len(result_list)} 行，其中 {n_filled} 行按库存表更新",
-                 f"粘贴到 **{col_letter(qty_col)} 列（{qty_header_text}）第 {paste_from} 行 ~ 第 {paste_to} 行**。"
-                 "在 Excel 里点 " + f"{col_letter(qty_col)}{paste_from} 这个格子再粘贴。")
+                 f"粘贴到 **{col_letter(qty_col)} 列（{qty_header_text}）第 {paste_from} 行 ~ 第 {paste_to} 行**。")
 
     if qty_located_by_key:
         nvr.check(f"模板里没有叫 `{QTY_HEADER}` 的表头，这一列是按仓库 ID 找到的（{col_letter(qty_col)} 列）",
@@ -371,6 +372,7 @@ def main():
         nvr.info(f"{len(rows_ignored)} 行是 B 链配件 / 拍卖 / 盲盒 / 赠品，本来就不在库存表里，保留 TikTok 原库存",
                  detail=pd.DataFrame(rows_ignored))
 
+    stats = {"rows": len(result_list), "filled": n_filled, "diff": 0, "zero": 0, "same": 0}
     if changes:
         ch = pd.DataFrame(changes)
         o = pd.to_numeric(ch["TikTok 原来"], errors="coerce")
@@ -379,21 +381,117 @@ def main():
         was_blank = o.isna()
         diff = ch[~was_blank & (ch["变化"] != 0)]
         to_zero = ch[(n_ == 0) & (o > 0)]
-        msg = (f"这次 {len(diff)} 行库存有变化，{int((~was_blank).sum()) - len(diff)} 行没变"
-               + (f"，{int(was_blank.sum())} 行模板里原来是空的" if was_blank.any() else "")
-               + f"；{to_zero['Seller SKU'].nunique()} 个 SKU 会从有货变成 0")
-        nvr.info(msg, "按变化大小排序，可以扫一眼有没有离谱的数。",
-                 detail=diff.assign(_a=diff["变化"].abs()).sort_values("_a", ascending=False).drop(columns="_a"))
+        stats.update(diff=len(diff), zero=int(to_zero["Seller SKU"].nunique()),
+                     same=int((~was_blank).sum()) - len(diff))
+        # 变化明细不再放进「不用管」，改在页面下方用两个标签页显示（库存有变化 / 会变成 0）
+        stats["diff_df"] = diff.assign(_a=diff["变化"].abs()).sort_values("_a", ascending=False).drop(columns="_a")
+        stats["zero_df"] = to_zero
 
     return nvr, {
         "text": "\n".join(result_list),
         "col": col_letter(qty_col), "header": qty_header_text,
         "from": paste_from, "to": paste_to,
+        "stats": stats,
+        "xlsx": fill_template(tiktok_file.getvalue(), result_list, paste_from, qty_col, df_tiktok),
         "export": pd.DataFrame({
             "SKU": df_tiktok.iloc[start_row:, sku_col].astype(str).apply(clean_sku).values,
             "Updated Quantity": result_list,
         }),
     }
+
+
+@st.cache_data(show_spinner="正在生成已填好的模板…", max_entries=4)
+def fill_template(raw: bytes, values, first_row: int, qty_col: int, df_orig: pd.DataFrame):
+    """把算好的库存直接写进 TikTok 模板，返回 xlsx 字节；失败或核对不通过返回 None。
+
+    TikTok 模板的样式表不规范，openpyxl 打不开，所以直接改 xlsx 里第一张表的 XML：
+    只改库存列里「数字有变化」的格子，其它内容（隐藏行、格式、下拉框）原封不动。
+    写完再用 xlsx2csv 读一遍：库存列必须等于算好的结果、其它所有格子必须和原模板一模一样，否则不提供下载。
+    """
+    import io
+    import posixpath
+    import zipfile
+
+    try:
+        zin = zipfile.ZipFile(io.BytesIO(raw))
+        wb_xml = zin.read("xl/workbook.xml").decode("utf-8")
+        rels = zin.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+        rid = re.search(r'<sheet\b[^>]*\br:id="([^"]+)"', wb_xml).group(1)
+        target = re.search(r'<Relationship\b[^>]*Id="%s"[^>]*Target="([^"]+)"' % re.escape(rid), rels) or \
+            re.search(r'<Relationship\b[^>]*Target="([^"]+)"[^>]*Id="%s"' % re.escape(rid), rels)
+        tgt = target.group(1)
+        sheet_path = tgt.lstrip("/") if tgt.startswith("/") else posixpath.normpath(posixpath.join("xl", tgt))
+        xml = zin.read(sheet_path).decode("utf-8")
+
+        col = col_letter(qty_col)
+        want = {}
+        for k, v in enumerate(values):
+            r = first_row + k
+            old = cell_str(df_orig.iat[r - 1, qty_col]) if r - 1 < len(df_orig) else ""
+            if v != "" and v != old and re.fullmatch(r"-?\d+", str(v)):
+                want[r] = str(int(v))
+        if not want:
+            return raw
+
+        def col_num(letters):
+            n = 0
+            for ch in letters:
+                n = n * 26 + ord(ch) - 64
+            return n
+
+        qn = col_num(col)
+        done = set()
+
+        def fix_row(m):
+            rnum = int(m.group(1))
+            if rnum not in want:
+                return m.group(0)
+            head, body = m.group(2), m.group(3)
+            v = want[rnum]
+            ref = f"{col}{rnum}"
+            cm = re.search(r'<c r="%s"(?P<a>[^>]*?)(?:/>|>.*?</c>)' % ref, body, re.S)
+            if cm:
+                attrs = re.sub(r'\s+t="[^"]*"', "", cm.group("a")).rstrip("/")
+                body = body[:cm.start()] + f'<c r="{ref}"{attrs}><v>{v}</v></c>' + body[cm.end():]
+            else:
+                new = f'<c r="{ref}"><v>{v}</v></c>'
+                pos = len(body)
+                for c2 in re.finditer(r'<c r="([A-Z]+)\d+"', body):
+                    if col_num(c2.group(1)) > qn:
+                        pos = c2.start()
+                        break
+                body = body[:pos] + new + body[pos:]
+            done.add(rnum)
+            return f'<row r="{rnum}"{head}>{body}</row>'
+
+        xml2 = re.sub(r'<row r="(\d+)"([^>]*?)>(.*?)</row>', fix_row, xml, flags=re.S)
+        if done != set(want):
+            return None
+
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in zin.infolist():
+                data = xml2.encode("utf-8") if info.filename == sheet_path else zin.read(info.filename)
+                zout.writestr(info, data)
+        new_raw = out.getvalue()
+
+        # ── 写完读回来核对 ──
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f1:
+            f1.write(new_raw)
+        f2 = tempfile.NamedTemporaryFile(suffix=".csv", delete=False).name
+        Xlsx2csv(f1.name, outputencoding="utf-8", skip_hidden_rows=False).convert(f2)
+        chk = pd.read_csv(f2, header=None, dtype=str, keep_default_na=False, low_memory=False)
+        if chk.shape != df_orig.shape:
+            return None
+        exp = df_orig.copy()
+        for r, v in want.items():
+            exp.iat[r - 1, qty_col] = v
+        if not exp.equals(chk):
+            return None
+        return new_raw
+    except Exception:  # noqa: BLE001
+        return None
 
 
 if tiktok_file and inventory_file:
@@ -403,28 +501,46 @@ if tiktok_file and inventory_file:
         nvr = Report("TK库存上传")
         nvr.stop("程序出错了", f"{type(e).__name__}: {e}", fix="把这句话截图发给管程序的人。")
         out = None
+
     with REPORT_SLOT:
+        if out is not None and not nvr.blocked:
+            s = out["stats"]
+            C.kpis([(f"{s['rows']:,}", "模板里的行"),
+                    (f"{s['filled']:,}", "按库存表更新"),
+                    (f"{s['diff']:,}", "这次库存有变化", "warn" if s["diff"] else ""),
+                    (f"{s['zero']:,}", "个 SKU 会变成 0（售罄）", "bad" if s["zero"] else ""),
+                    (f"{len(nvr.checks)}", "项要人工核对", "warn" if nvr.checks else "ok")])
+
+            # ── 主操作：把结果放回 TikTok 模板 ──
+            C.action_card("📤 把库存放回 TikTok 模板",
+                          f"推荐 <b>直接下载已填好的模板</b>，上传到 TikTok 批量编辑即可。"
+                          f"<br>或者复制库存列，粘到模板 <code>{out['col']}{out['from']}</code> 格子"
+                          f"（{out['col']} 列 {html.escape(out['header'])}，第 {out['from']} ~ {out['to']} 行）。")
+            b1, b2, b3 = st.columns([1.3, 1.2, 1], vertical_alignment="center")
+            with b1:
+                if out["xlsx"]:
+                    st.download_button("⬇️ 下载已填好的 TikTok 模板", out["xlsx"], type="primary", width="stretch", on_click="ignore",
+                                       file_name=f"TikTok_库存已填_{C.now_la():%m%d_%H%M}.xlsx",
+                                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                else:
+                    st.button("⬇️ 已填好的模板（这份模板生成不了，请用复制）", disabled=True, width="stretch")
+            with b2:
+                C.copy_button(out["text"], f"📋 复制库存列（{s['rows']:,} 行）")
+            with b3:
+                st.download_button("库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
+                                   file_name="quantity_column.csv", mime="text/csv", width="stretch", on_click="ignore")
+            with st.expander(f"查看这一列（{s['rows']:,} 行，复制不了时用右上角图标手动复制）"):
+                st.code(out["text"], language="text", height=280)
+            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+
         nvr.render()
 
-    if out is not None:
-        st.subheader(f"📋 复制下面这一列 → 粘贴到 {out['col']} 列第 {out['from']} 行")
-        st.caption(f"共 {out['to'] - out['from'] + 1} 行（第 {out['from']} ~ {out['to']} 行）。"
-                   "点代码框右上角的复制图标即可全部复制。")
-        st.code(out["text"], language="text")
-        st.markdown(
-            f"""
-            <button onclick="navigator.clipboard.writeText(`{out['text']}`)"
-            style="background-color:#4CAF50;color:white;padding:10px 16px;border:none;border-radius:5px;cursor:pointer;margin-top:10px;">
-            📋 一键复制库存列
-            </button>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.download_button(
-            "📥 下载最终库存列 CSV",
-            data=out["export"].to_csv(index=False).encode("utf-8-sig"),
-            file_name="quantity_column.csv",
-            mime="text/csv",
-        )
+        if out is not None and out["stats"].get("diff_df") is not None:
+            s = out["stats"]
+            t1, t2 = st.tabs([f"库存有变化（{s['diff']}）", f"会变成 0 的（{len(s['zero_df'])} 行）"])
+            with t1:
+                st.dataframe(s["diff_df"], hide_index=True, width="stretch", height=320)
+            with t2:
+                st.dataframe(s["zero_df"], hide_index=True, width="stretch", height=320)
 else:
-    st.info("请上传两个文件：① TikTok 批量编辑模板（xlsx） ② 当天的产品库存表（CSV）。")
+    st.info("请准备两个文件：① 库存（① 库存扣减中心算好后会自动带过来）② TikTok 批量编辑模板（xlsx）。")
