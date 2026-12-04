@@ -37,7 +37,7 @@ if next_step and next_step in PAGES:
     c2.markdown("<div class='nv-next-l'>下一步</div>", unsafe_allow_html=True)
     c2.page_link(PAGES[next_step], label=next_step, icon="➡️")
 elif not next_step:
-    c2.markdown(C.chip("今天 7 步都做完了 ✓", "ok"), unsafe_allow_html=True)
+    c2.markdown(C.chip(f"今天 {len(C.STEP_ORDER)} 步都做完了 ✓", "ok"), unsafe_allow_html=True)
 if not user:
     if nv_lark.configured():
         C.hint("👈 先点左边栏的「用 Lark 登录」，运行记录才知道是谁做的。")

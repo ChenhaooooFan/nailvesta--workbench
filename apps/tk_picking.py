@@ -34,7 +34,10 @@ import sku_data as _sku_data
 # → 每次运行都重新读一遍
 _sku_data = importlib.reload(_sku_data)
 SKU_NAMES, NEW_SKUS = _sku_data.SKU_NAMES, _sku_data.NEW_SKUS
-SIZELESS_SKUS, B_CHAIN_SKU_MAP = _sku_data.SIZELESS_SKUS, _sku_data.B_CHAIN_SKU_MAP
+import bchain_catalog as _BC
+# B 链商品清单以 bchain_catalog.py 为准（含 NB001 美甲册、NVP001 精华笔、NAG001 小米胶）；sku_data 里旧的也保留
+SIZELESS_SKUS = set(_sku_data.SIZELESS_SKUS) - set(_BC.ALL_SKUS)
+B_CHAIN_SKU_MAP = {**_sku_data.B_CHAIN_SKU_MAP, **_BC.PICKING_NAMES}
 from nv_report import Report
 
 # ============================================================================
@@ -307,6 +310,11 @@ def _classify_row(r: ParseResult, pno, product, variation, seller_raw, qty, ids)
     elif s in B_CHAIN_SKU_MAP:
         r.b_chain_counts[s] += qty
         rec["处理方式"] = "B链产品"
+    elif not s and _BC.key_by_name(product):
+        # Seller SKU 空着，但商品名认得出是 B 链配件 → 归到 B 链，同时提醒核对
+        _k = _BC.key_by_name(product)
+        r.b_chain_counts[_BC.BY_KEY[_k]["skus"][0]] += qty
+        rec["处理方式"] = f"⚠️ Seller SKU 为空 → 按商品名认成 B链产品（{_BC.BY_KEY[_k]['name']}）"
     elif s in ("NF001", "NB001", "NM001"):
         r.sku_counts[s] += qty
         if s == "NF001":
@@ -344,6 +352,9 @@ def _classify_row(r: ParseResult, pno, product, variation, seller_raw, qty, ids)
             parts = parse_code_parts(code)
             if parts and len(parts) > 1:
                 for p_ in parts:
+                    if p_ in B_CHAIN_SKU_MAP:          # 组合 SKU 里带的 B 链配件（如 NPF027NRP001-M）不算美甲款
+                        r.b_chain_counts[p_] += qty
+                        continue
                     r.sku_counts[f"{p_}-{size}"] += qty
                     if p_ == "NF001":
                         r.mystery_units += qty
@@ -351,6 +362,8 @@ def _classify_row(r: ParseResult, pno, product, variation, seller_raw, qty, ids)
                 rec["处理方式"] = rec["处理方式"] or f"bundle 拆成 {len(parts)} 件"
             else:
                 r.sku_counts[token] += qty
+        elif token in B_CHAIN_SKU_MAP:               # Seller SKU 里除了 B 链 SKU 还有多余文字
+            r.b_chain_counts[token] += qty
         else:
             r.sku_counts[token] += qty
         rec["处理方式"] = rec["处理方式"] or "正常"
@@ -597,11 +610,10 @@ def render_kpis(r: ParseResult, pivot: pd.DataFrame):
         ("success", "实际提取", r.total_qty, "含 bundle + B链"),
         ("", "普通甲片", int(pivot.loc[~special, "Total"].sum()), "有库位"),
         ("muted", "特殊款", int(pivot.loc[special, "Total"].sum()), "无尺寸/无库位"),
-        ("bchain", "B链产品", r.b_chain_total, "工具包/折叠盒/册/指甲剪"),
+        ("bchain", "B链产品", r.b_chain_total, "工具包/折叠盒/美甲册/笔/胶…"),
     ])
     detail_section("📋 提取明细", [
         ("🎁 Free Giveaway (NF001)", "pink", f"{r.mystery_units} 件"),
-        ("📒 Organizer Binder (NB001)", "pink", f"{r.binder_units} 件"),
         ("🎲 Mystery Set (NM001)", "pink", f"{r.nm_units} 件"),
         ("🎀 Choose Sets(混合套装)", "pink", f"{r.choose_sets_units} 件"),
         ("🔨 Auction 拍卖单", "pink", f"{r.auction_order_total} 单 / {r.auction_units} 件"),

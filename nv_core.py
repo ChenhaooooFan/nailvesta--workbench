@@ -61,12 +61,16 @@ FILE_KINDS = {
     "Shopify 库存导出": dict(short="Shopify Inventory 导出", how="Shopify → Products → Inventory → Export（CSV）",
                          users=["③ 独立站库存上传"]),
     "新款明细": dict(short="新款明细", how="新款明细 CSV（含 SKU、款式英文名称）", users=["新款拣货程序更新"]),
+    "B链库存表": dict(short="B 链库存表", how="Lark「B 链产品库存」→ B链当前库存 → 导出 CSV",
+                  users=["B 链库存扣减", "② TK 后台库存上传"]),
+    "B链核算后库存": dict(short="B 链核算后库存", how="「B 链库存扣减」算完自动生成，不用传",
+                    users=["② TK 后台库存上传"]),
 }
 LARK_TABLE_KINDS = nv_lark.TABLE_KINDS
 
 # ───────────────────────── 页面登记表 ─────────────────────────
 STEP_ORDER = ["TK 拣货单", "B4 赠品标注", "独立站拣货单", "水单",
-              "① 库存扣减中心", "② TK 后台库存上传", "③ 独立站库存上传"]
+              "① 库存扣减中心", "B 链库存扣减", "② TK 后台库存上传", "③ 独立站库存上传"]
 PAGE_META = {
     "TK 拣货单": dict(section="TK 订单履约", needs=["TikTok List", "产品图册"], tools=["TK拣货单"],
                    makes="按库位排好的拣货单", tip="有几批 List（CBT、USPS…）就分别出几张。"),
@@ -75,15 +79,19 @@ PAGE_META = {
     "独立站拣货单": dict(section="独立站履约", needs=["独立站 Slip", "产品图册"], tools=["独立站拣货单"],
                    makes="按库位排好的拣货单"),
     "水单": dict(section="水单履约", needs=["新普通水单", "深度达人单"],
-                                 tools=["水单", "深达水单USPS", "拣货单&发货单"],
+                                 tools=["水单", "深达水单BeeShip", "拣货单&发货单"],
                                  makes="BeeShip 模板 → 拣货单 CSV + 发货单 PDF",
                                  tip="第二步要用填好 Tracking 的表：打完 label 后重新导出一次再传。"),
     "① 库存扣减中心": dict(section="库存", needs=["库存表", "TikTok List", "独立站 Slip", "B4G1", "新普通水单", "深度达人单",
                                            "达人换货统计表", "其它出库扣减", "未发出包裹信息记录表", "退货入库明细"],
                       tools=["库存扣减中心"], makes="核算后库存（自动交给 ② ③）",
                       tip="打包全部完成后再做。B4 表要用打包后重新导出的（要有「已打包」状态）。"),
-    "② TK 后台库存上传": dict(section="库存", needs=["核算后库存|库存表", "TikTok 库存模板"], tools=["TK库存上传"],
-                        makes="TikTok 模板的库存列"),
+    "B 链库存扣减": dict(section="库存", needs=["B链库存表", "TikTok List", "独立站 Slip", "B4G1", "新普通水单", "深度达人单",
+                                         "达人换货统计表", "其它出库扣减", "未发出包裹信息记录表", "退货入库明细"],
+                    tools=["B链库存扣减"], makes="B 链核算后库存（自动交给 ②）",
+                    tip="和 ① 用同一批文件，只多传一份 B 链库存表。"),
+    "② TK 后台库存上传": dict(section="库存", needs=["核算后库存|库存表", "B链核算后库存|B链库存表", "TikTok 库存模板"],
+                        tools=["TK库存上传"], makes="TikTok 模板的库存列（美甲 + B 链）"),
     "③ 独立站库存上传": dict(section="库存", needs=["核算后库存|库存表", "Shopify 库存导出"], tools=["独立站库存上传"],
                        makes="Shopify 可导入的库存文件"),
     "新款拣货程序更新": dict(section="上新时", needs=["新款明细"], tools=["新款更新器"],
@@ -294,6 +302,9 @@ def identify_file(name: str, raw: bytes) -> str:
             df = _csv_df(raw)
         if df is None:
             return ""
+        import bchain_rules
+        if bchain_rules.is_bchain_table(df):
+            return "B链库存表"
         import inv_rules as R
         k = R.identify_table(df)
         if k:
@@ -417,6 +428,8 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
             msg = f"今天已有，直接用。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
             if k == "核算后库存":
                 msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
+            if k == "B链核算后库存":
+                msg = "用「B 链库存扣减」刚算好的结果。<b>记得也把它粘回 Lark 的 B 链库存表</b>。"
             hint(msg)
             return chosen
     f = st.file_uploader(label, type=types, key=key, label_visibility="collapsed")
@@ -426,7 +439,7 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
         return None
     raw = f.getvalue()
     k = identify_file(f.name, raw)
-    base = [x for x in kinds if x != "核算后库存"]
+    base = [x for x in kinds if x not in ("核算后库存", "B链核算后库存")]
     # 新款明细本来就是从产品图册筛出来导出的，列和图册一样（有 SKU、库位、款式英文名称），
     # 在新款输入框里传进来就按新款明细收，不当成传错
     for want in kinds:

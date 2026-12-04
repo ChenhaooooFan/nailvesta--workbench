@@ -22,12 +22,19 @@ import re
 import tempfile
 from xlsx2csv import Xlsx2csv
 
+import bchain_catalog as BC
+import bchain_rules
+import tk_link_check as LC
+import nv_lark
 from nv_report import Report
 
-_c1, _c2 = st.columns(2)
+_c1, _c2, _c3 = st.columns(3)
 with _c1:
-    inventory_file = C.file_input(["核算后库存", "库存表"], "库存（优先用 ① 算好的）", key="tks_inv", types=["csv"])
+    inventory_file = C.file_input(["核算后库存", "库存表"], "美甲库存（优先用 ① 算好的）", key="tks_inv", types=["csv"])
 with _c2:
+    bchain_file = C.file_input(["B链核算后库存", "B链库存表"], "B 链库存（优先用 B 链页算好的）", key="tks_binv",
+                               types=["csv"], optional=True)
+with _c3:
     tiktok_file = C.file_input("TikTok 库存模板", "TikTok 批量编辑模板（xlsx）", key="tks_tpl", types=["xlsx"])
 C.hint("生成 <b>Quantity in Pick Up Warehouse</b> 这一列，复制粘回模板。按表头名找列，模板换列也不影响。")
 REPORT_SLOT = st.container()
@@ -53,6 +60,9 @@ EXPECTED_UNMATCHED_SKUS = {
     "NMJ004": "盲盒",  # Stiletto 4-Set Mystery Box
     "NMF004": "盲盒",  # Square 4-Set Mystery Box（12-02 加；注意 NMF002 等是真美甲款，别按前缀忽略）
 }
+# B 链商品清单只有一份（bchain_catalog.py）：有 B 链库存时按它更新；没传 B 链库存时保留 TikTok 原库存并提醒
+for _s in BC.ALL_SKUS:
+    EXPECTED_UNMATCHED_SKUS[_s] = "B链配件"
 # 以这些前缀开头的 SKU 同样处理（AUCTION / Auction2 / AUCTION3 ...）
 EXPECTED_UNMATCHED_PREFIXES = {"AUCTION": "拍卖"}
 
@@ -192,7 +202,7 @@ def main():
     Xlsx2csv(excel_path, outputencoding="utf-8", skip_hidden_rows=False).convert(csv_temp.name)
     df_tiktok = pd.read_csv(csv_temp.name, header=None, dtype=str, keep_default_na=False, low_memory=False)
 
-    sku_col = qty_col = product_name_col = header_row_index = None
+    sku_col = qty_col = product_name_col = header_row_index = pid_col = var_col = None
     qty_located_by_key = False
     head = df_tiktok.iloc[:min(20, len(df_tiktok))]
 
@@ -208,6 +218,11 @@ def main():
                 if val in ["product name", "product name*", "product title", "product"]:
                     product_name_col = idx
                     break
+            for idx, val in row.items():          # 链接核对要用的两列
+                if val == "product id" and pid_col is None:
+                    pid_col = idx
+                elif val in ("variation option", "variation value", "variation") and var_col is None:
+                    var_col = idx
             break
 
     if sku_col is not None and qty_col is None:
@@ -258,6 +273,19 @@ def main():
     stock_map = dict(zip(good["SKU"], good["数"]))
     bad_set = set(bad_stock["SKU"]) - set(stock_map)
 
+    # ── B 链库存：并进同一张对照表（工具包 = 库存个数 ÷ 10，向下取整；几个 SKU 共用库存的都填同一个数）──
+    b_detail, b_bad, b_skus = [], [], set()
+    if bchain_file is not None:
+        _bdf = nv_lark.csv_to_df(bchain_file.getvalue())
+        if _bdf is None or not bchain_rules.is_bchain_table(_bdf):
+            nvr.check("B 链库存这份文件不是 B 链库存表 → B 链商品这次没更新",
+                      fix="Lark「B 链产品库存」→ B链当前库存 → 导出 CSV 再传，或先去「B 链库存扣减」页算一遍。")
+        else:
+            _bmap, b_detail, b_bad = bchain_rules.tk_stock_map(_bdf)
+            b_skus = set(_bmap)
+            for _k, _v in _bmap.items():
+                stock_map.setdefault(_k, _v)
+
     start_row = header_row_index + 1
     while start_row < len(df_tiktok):
         val = cell_str(df_tiktok.iat[start_row, qty_col])
@@ -266,6 +294,7 @@ def main():
         start_row += 1
 
     result_list = []
+    rows_bchain, rows_bchain_kept = [], []
     rows_kept, rows_ignored, rows_bundle_missing, rows_blank_stock, rows_neg, rows_badfmt = [], [], [], [], [], []
     changes = []
     n_sku_rows = 0
@@ -289,11 +318,15 @@ def main():
         result_list.append(final_qty)
         if computed != "":
             changes.append({**base, "TikTok 原来": original_qty, "改成": final_qty})
+            if raw_sku.upper() in b_skus:
+                rows_bchain.append({**base, "TikTok 原来": original_qty, "改成": final_qty})
 
         if result["action"] == "unmatched_single_keep_original":
             sku_u = raw_sku.upper()
             category = expected_unmatched_category(raw_sku)
-            if category:
+            if category == "B链配件":
+                rows_bchain_kept.append({**base, "保留原库存": original_qty})
+            elif category:
                 rows_ignored.append({**base, "类别": category, "保留原库存": original_qty})
             elif sku_u in bad_set:
                 rows_blank_stock.append({**base, "库存表里写的": bad_stock.loc[bad_stock["SKU"].eq(sku_u), "写的"].iloc[0] or "（空）",
@@ -368,11 +401,77 @@ def main():
                   f"例如 {det.iloc[0]['Seller SKU']} 缺 {det.iloc[0]['缺的组件']}。", detail=det,
                   fix="让库存表补上缺的组件款；补完重新跑。")
 
+    if rows_bchain:
+        nvr.done(f"B 链商品 {len(rows_bchain)} 行按 B 链库存更新", "（工具包 = 库存个数 ÷ 10）")
+        nvr.info(f"B 链商品 {len(rows_bchain)} 行按 B 链库存更新（用的是「{bchain_file.name}」）",
+                 "工具包 1 单发 10 个，所以 TikTok 可售数量 = 库存个数 ÷ 10（向下取整）。",
+                 detail=pd.DataFrame(b_detail))
+    if rows_bchain_kept:
+        det = pd.DataFrame(rows_bchain_kept)
+        why = ("没有放 B 链库存" if bchain_file is None else
+               ("B 链库存表里「当前库存」不是数字：" + "、".join(b_bad) if b_bad else "B 链库存表里没有这个商品"))
+        nvr.check(f"{det['Seller SKU'].nunique()} 个 B 链商品没更新 → 保留了 TikTok 原库存", why + "。",
+                  detail=det, fix="先去「B 链库存扣减」页算一遍（结果会自动带过来），或在上面第二个框传 B 链库存表。")
+
     if rows_ignored:
-        nvr.info(f"{len(rows_ignored)} 行是 B 链配件 / 拍卖 / 盲盒 / 赠品，本来就不在库存表里，保留 TikTok 原库存",
+        nvr.info(f"{len(rows_ignored)} 行是拍卖 / 盲盒 / 赠品，本来就不在库存表里，保留 TikTok 原库存",
                  detail=pd.DataFrame(rows_ignored))
 
-    stats = {"rows": len(result_list), "filled": n_filled, "diff": 0, "zero": 0, "same": 0}
+    # ── 链接核对：库存表的款名 + SKU 对 TikTok 后台每个链接、每个 SKU（只报告，不改库存数字）──
+    link_df = None
+    if product_name_col is None or var_col is None or "产品名称" not in inv.columns:
+        nvr.check("这次没法核对链接名字",
+                  "模板里找不到 Product name / Variation Option 列，或者库存表没有「产品名称」列。",
+                  fix="确认 TikTok 下载的是「全部信息」模板、库存表是从 Lark 产品库存表直接导出的。")
+    else:
+        tk_rows = [{"row": i + 1,
+                    "pid": cell_str(df_tiktok.iat[i, pid_col]) if pid_col is not None else cell_str(df_tiktok.iat[i, product_name_col]),
+                    "title": cell_str(df_tiktok.iat[i, product_name_col]),
+                    "variation": cell_str(df_tiktok.iat[i, var_col]),
+                    "sku": str(df_tiktok.iat[i, sku_col])}
+                   for i in range(start_row, len(df_tiktok)) if cell_str(df_tiktok.iat[i, sku_col])]
+        inv_names = {s.rsplit("-", 1)[0]: n.strip() for s, n in zip(inv["SKU"], inv["款名"]) if str(n).strip()}
+        lc = LC.check_links(tk_rows, inv_names, {s: q for s, q in zip(inv["SKU"], inv["数"])},
+                            skip_bases=list(EXPECTED_UNMATCHED_SKUS))
+        link_df = pd.DataFrame(lc["findings"], columns=LC.COLS)
+        ls = lc["stats"]
+        _show = [c for c in LC.COLS if c != "问题"]
+        _fix = {
+            "SKU 可能填错了（名字是库存表里另一款）": "去 TikTok 后台打开这个链接，把这一项的 Seller SKU 改成对的；改之前这一项卖出去扣的是另一款的库存。",
+            "尺码和 SKU 对不上": "去 TikTok 后台把这一项的 Seller SKU 尾巴改成和尺码一样。",
+            "单链标题和款名对不上": "去 TikTok 后台改这个链接的标题；如果是库存表的名字写错了，改 Lark 库存表。",
+            "款名和库存表对不上": "确认这个链接到底卖的是哪一款：SKU 填错了就改 SKU；是故意共用库存的，告诉管程序的人以后不再提醒。",
+            "同一个链接里 Seller SKU 重复": "去 TikTok 后台看这两个选项，把填错的那个 SKU 改掉。",
+            "款名拼写和库存表不一样": "看哪边拼错了：后台错 → 改后台这一项的名字；库存表错 → 改 Lark 库存表。",
+            "同一个 SKU 在不同链接里名字不一样": "先把这款补进 Lark 库存表，再把后台名字统一。",
+            "一款里缺尺码": "故意下掉的不用管；不是的话去后台把缺的码补上。",
+            "Seller SKU 里有看不见的字符或空格": "去 TikTok 后台把这个 Seller SKU 删掉、重新手打一遍（不要复制粘贴）。",
+        }
+        for prob, g in link_df.groupby("问题", sort=False):
+            n_link = g["Product ID"].nunique()
+            eg = g.iloc[0]
+            nvr.check(f"链接核对：{prob}（{len(g)} 处，涉及 {n_link} 个链接）",
+                      f"例如「{eg['链接']}」{eg['款 / SKU']}：后台写的是「{eg['后台写的']}」，库存表里是「{eg['库存表里是']}」。{eg['说明']}。",
+                      detail=g[_show].reset_index(drop=True), fix=_fix.get(prob, ""))
+        if link_df.empty:
+            nvr.done("链接核对通过", f"{ls['links']} 个链接、{ls['styles_checked']} 处款名、{ls['single_checked']} 个单链标题都和库存表一致")
+        else:
+            nvr.info(f"链接核对范围：{ls['links']} 个链接（单链 {ls['single']} 个、总链 {ls['multi']} 个），"
+                     f"核对了 {ls['styles_checked']} 处款名、{ls['single_checked']} 个单链标题",
+                     "名字不分大小写，不看空格、标点和重音符号。配件 / 盲盒 / 赠品 / 拍卖不在美甲库存表里，不核对名字。")
+        _no = pd.DataFrame(lc["not_on_tiktok"], columns=["SKU", "款名", "库存表当前库存"])
+        _has = _no[pd.to_numeric(_no["库存表当前库存"], errors="coerce").fillna(0) > 0]
+        if len(_has):
+            nvr.check(f"{len(_has)} 个 SKU 库存表里有库存，但 TikTok 后台任何链接里都没有",
+                      f"例如 {_has.iloc[0]['款名']}（{_has.iloc[0]['SKU']}）库存 {int(_has.iloc[0]['库存表当前库存'])}。这些货在 TikTok 上卖不出去。",
+                      detail=_has.reset_index(drop=True),
+                      fix="还要卖 → 去 TikTok 后台把它加回链接（或检查是不是 Seller SKU 填成了别的）；不卖了 → 不用管。")
+        _zero = _no.drop(_has.index)
+        if len(_zero):
+            nvr.info(f"{len(_zero)} 个 SKU 库存表里有、TikTok 后台没有，但库存是 0 或空", detail=_zero.reset_index(drop=True))
+
+    stats = {"rows": len(result_list), "filled": n_filled, "diff": 0, "zero": 0, "same": 0,
+             "link_df": link_df, "link_bad": 0 if link_df is None else int(link_df["Product ID"].nunique())}
     if changes:
         ch = pd.DataFrame(changes)
         o = pd.to_numeric(ch["TikTok 原来"], errors="coerce")
@@ -509,6 +608,7 @@ if tiktok_file and inventory_file:
                     (f"{s['filled']:,}", "按库存表更新"),
                     (f"{s['diff']:,}", "这次库存有变化", "warn" if s["diff"] else ""),
                     (f"{s['zero']:,}", "个 SKU 会变成 0（售罄）", "bad" if s["zero"] else ""),
+                    (f"{s['link_bad']}", "个链接名字 / SKU 有问题", "bad" if s["link_bad"] else "ok"),
                     (f"{len(nvr.checks)}", "项要人工核对", "warn" if nvr.checks else "ok")])
 
             # ── 主操作：把结果放回 TikTok 模板 ──
@@ -537,10 +637,22 @@ if tiktok_file and inventory_file:
 
         if out is not None and out["stats"].get("diff_df") is not None:
             s = out["stats"]
-            t1, t2 = st.tabs([f"库存有变化（{s['diff']}）", f"会变成 0 的（{len(s['zero_df'])} 行）"])
+            _ldf = s.get("link_df")
+            _n_l = 0 if _ldf is None else len(_ldf)
+            t0, t1, t2 = st.tabs([f"链接核对（{_n_l} 处）", f"库存有变化（{s['diff']}）", f"会变成 0 的（{len(s['zero_df'])} 行）"])
+            with t0:
+                if _ldf is None:
+                    st.caption("这次没有做链接核对（原因见上面汇报栏）。")
+                elif _ldf.empty:
+                    st.success("库存表里的款名、SKU 和 TikTok 后台所有链接都对得上。")
+                else:
+                    st.caption("「Excel 行」是 TikTok 模板里的行号；在后台搜 Product ID 可以直接找到这个链接。")
+                    st.dataframe(_ldf, hide_index=True, width="stretch", height=min(420, 36 * (len(_ldf) + 1) + 4))
+                    st.download_button("⬇️ 下载链接核对清单（发给改后台的同事）", _ldf.to_csv(index=False).encode("utf-8-sig"),
+                                       file_name=f"TikTok链接核对_{C.now_la():%m%d}.csv", mime="text/csv", on_click="ignore")
             with t1:
                 st.dataframe(s["diff_df"], hide_index=True, width="stretch", height=320)
             with t2:
                 st.dataframe(s["zero_df"], hide_index=True, width="stretch", height=320)
 else:
-    st.info("请准备两个文件：① 库存（① 库存扣减中心算好后会自动带过来）② TikTok 批量编辑模板（xlsx）。")
+    st.info("请准备：① 美甲库存（① 库存扣减中心算好后会自动带过来）② B 链库存（B 链库存扣减页算好后自动带过来）③ TikTok 批量编辑模板（xlsx）。")

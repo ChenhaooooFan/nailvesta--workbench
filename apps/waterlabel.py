@@ -26,6 +26,13 @@ NailVesta 发货系统（两阶段工作流）
       但拣货单里漏掉 → 拣货单加「无尺码」列，发货单尺码留空
     · 第二步：上传的 CSV 跨了好几天 / 传错框（读出 0 件）/ 没有 Tracking 的包裹 / 库位写法认不出 → 核对项
 ========================================================
+【12-04】水单导出
+    · 寄件人换成新地址：下单渠道 / 寄件人地址1 / 寄件人邮编 三格固定（见 FIXED_SENDER_FIELDS），地址2 留空
+    · 深达水单不再出 USPS 官网格式，统一用 BeeShip「[订单]-导入模板」（和客人水单同一个模板）
+    · 深达单的「客户单号*」由程序生成（规则见 kol_numbers.py）：18 位、6 开头、同一天同一段前缀、尾号 01 起、从大到小排
+    · 导出前自检：把生成好的文件重新读一遍再查，查不过的文件不给下载
+    · 第二步：没有库位的商品里，认得出是 B 链配件的（精华笔、小米胶、工具包…）单独标成「B 链配件·无库位」
+========================================================
 【2026-06 修复】Order ID 乱码问题
     根因：pd.read_csv 默认把 18 位 Order ID 推断为 float64，
           超过浮点 ~15-16 位有效精度，末几位被截断，
@@ -44,7 +51,10 @@ from typing import Optional
 import pandas as pd
 import streamlit as st
 
+import bchain_catalog as BC
+import kol_numbers as KN
 import nv_core as C
+import nv_lark
 
 from nv_report import Report
 
@@ -68,12 +78,12 @@ except ImportError:
 SENDER_INFO = {
     "name": "NailVesta", "company": None, "phone": "5105089943",
     "country": "US", "state": "CA", "city": "Los Angeles",
-    "zip": "90071",
-    # 新模板把寄件人地址拆成「地址1 / 地址2」两列
-    "address1": "515 S Flower St", "address2": "Floor 18 & 19, STE 1901",
+    "zip": "90007",
+    # 12-04 换新地址：整段写在「地址1」，「地址2」留空（旧地址 515 S Flower St / Floor 18 & 19, STE 1901 / 90071 停用）
+    "address1": "1933 S. Broadway, Suite 1160", "address2": None,
 }
 PACKAGE_DEFAULTS = {
-    "channel": "o-USPS-309608-Color",   # B 下单渠道，固定常量
+    "channel": "o-USPS-GA-305596-Color",   # B 下单渠道，固定常量（12-04 起）
     "unit": "kg / cm",                  # V 计量单位
     "pieces": 1,                        # W 件数
     "length": 20, "width": 15, "height": 2, "weight": 0.11,
@@ -95,50 +105,22 @@ SHUIDAN_HEADERS = [
 SIZE_COL = "Size'"
 RETURN_LABEL_COL = "Return Label 包裹"
 
-# —— 深达水单 CSV 模板（对齐 USPS_Template_final，59 列，列名/顺序不可改）——
-# 必填列分两类（对应模板里的喷黄/喷绿）：
-#   KOL_USPS_FIXED_COLS  = 喷黄：所有行同一个值（发件人信息/包裹规格等）
-#   KOL_USPS_VARIABLE_COLS = 喷绿：逐单从 Lark 深达 CSV 解析
-KOL_USPS_HEADERS = [
-    "Reference ID", "Reference ID 2", "Shipping Date", "Item Description",
-    "Item Quantity", "Item Weight (lb)", "Item Weight (oz)", "Item Value",
-    "HS Tariff #", "Country of Origin",
-    "Sender First Name", "Sender Middle Initial", "Sender Last Name",
-    "Sender Company/Org Name", "Sender Address Line 1", "Sender Address Line 2",
-    "Sender Address Line 3", "Sender Address Town/City", "Sender State",
-    "Sender Country", "Sender ZIP Code", "Sender Urbanization Code",
-    "Ship From Another ZIP Code", "Sender Email", "Sender Cell Phone",
-    "Recipient Country", "Recipient First Name", "Recipient Middle Initial",
-    "Recipient Last Name", "Recipient Company/Org Name",
-    "Recipient Address Line 1", "Recipient Address Line 2", "Recipient Address Line 3",
-    "Recipient Address Town/City", "Recipient Province", "Recipient State",
-    "Recipient ZIP Code", "Recipient Urbanization Code", "Recipient Phone",
-    "Recipient Email", "Service Type", "Package Type",
-    "Package Weight (lb)", "Package Weight (oz)", "Length", "Width", "Height",
-    "Girth", "Insured Value", "Contents", "Contents Description",
-    "Package Comments", "Customs Form Reference #", "License #",
-    "Certificate #", "Invoice #", "Customs Form Reference # Type",
-    "HAZMAT Type", "Live Animals and Perishable Goods Indicator",
-]
-KOL_USPS_FIXED_VALUES = {
-    "Sender Company/Org Name": "NailVesta",
-    "Sender Address Line 1": "515 S Flower St",
-    "Sender Address Line 2": "Floor 18 & 19, STE 1901",
-    "Sender Address Town/City": "Los Angeles",
-    "Sender State": "CA",
-    "Sender Country": "US",
-    "Sender ZIP Code": "90071",
-    "Sender Email": "contact@nailvesta.com",
-    "Sender Cell Phone": "5105089943",
-    "Recipient Country": "US",
-    "Service Type": "USPS Ground Advantage",
-    "Package Type": "Choose Your Own Box",
-    "Package Weight (lb)": 0.25,
-    "Package Weight (oz)": 4,
-    "Length": 7.87,
-    "Width": 5.91,
-    "Height": 0.79,
+# 正常发货的水单（客人 / 深达）里，这三格不管原始表里写了什么，导出时一律是下面的固定值。
+# 写文件前会再统一盖一遍，导出前自检也按这个查。以后换渠道 / 换地址只改上面的 SENDER_INFO / PACKAGE_DEFAULTS。
+FIXED_SENDER_FIELDS = {
+    "下单渠道": PACKAGE_DEFAULTS["channel"],
+    "寄件人地址1*": SENDER_INFO["address1"],
+    "寄件人邮编*": SENDER_INFO["zip"],
 }
+# Return Label 是顾客寄回给我们：寄件人是顾客，我们的地址在「收件人」这边
+FIXED_RETURN_FIELDS = {
+    "下单渠道": PACKAGE_DEFAULTS["channel"],
+    "收件人地址1*": SENDER_INFO["address1"],
+    "收件人邮编*": SENDER_INFO["zip"],
+}
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# 深达客户单号「谁用了哪个尾号」的记录（服务器重新部署后会清空，规则见 kol_numbers.py）
+KOL_LEDGER = os.path.join(nv_lark.DATA_DIR, "kol_numbers.json")
 
 # 需要强制按文本读取的列（防止长数字被读成 float 丢精度）
 TEXT_COLUMNS = [
@@ -834,7 +816,7 @@ def _format_original_address(row) -> str:
 def validate_address_info(row, label_kind: str = "正常发货") -> list:
     info = get_recipient_info(row)
     # Return Label 里 get_recipient_info 拿到的是"寄件人"（顾客/达人寄回给我们）；
-    # 正常发货 / 深达 USPS 里拿到的都是"收件人"
+    # 正常发货 / 深达 里拿到的都是"收件人"
     role = "发件人" if label_kind == "Return Label" else "收件人"
     issues = []
 
@@ -990,13 +972,18 @@ def _order_no(r) -> str:
     return "" if oid.startswith("KOL-") else oid
 
 
-def build_shuidan_xlsx(orders: pd.DataFrame) -> bytes:
-    """正常发货：寄件人 = NailVesta，收件人 = 客户/达人"""
+def build_shuidan_xlsx(orders: pd.DataFrame, order_nos: Optional[list] = None) -> bytes:
+    """正常发货（BeeShip「[订单]-导入模板」）：寄件人 = NailVesta，收件人 = 客户/达人。
+
+    order_nos 不传：客户单号用原始 Order ID（客人水单）。
+    order_nos 传了（深达水单，和 orders 一行对一行）：客户单号用它，并且整张表按客户单号从大到小排。
+    号码和这一单的其它格子是先拼成一整行、再整行一起排的，不会排完以后错位。
+    """
     rows_data = []
-    for _, r in orders.iterrows():
+    for i, (_, r) in enumerate(orders.iterrows()):
         recip = get_recipient_info(r)
         rows_data.append([
-            _order_no(r), PACKAGE_DEFAULTS["channel"], None,
+            order_nos[i] if order_nos is not None else _order_no(r), PACKAGE_DEFAULTS["channel"], None,
             SENDER_INFO["name"], None, SENDER_INFO["country"], SENDER_INFO["city"],
             SENDER_INFO["state"], SENDER_INFO["zip"], SENDER_INFO["phone"],
             SENDER_INFO["address1"], SENDER_INFO["address2"],
@@ -1009,6 +996,12 @@ def build_shuidan_xlsx(orders: pd.DataFrame) -> bytes:
             PACKAGE_DEFAULTS["cn_name"], PACKAGE_DEFAULTS["en_name"], PACKAGE_DEFAULTS["qty"],
             None, None, None, None, None, None,
         ])
+    if order_nos is not None:
+        rows_data.sort(key=lambda row: str(row[0]), reverse=True)
+    # 三个固定格最后统一盖一遍：不管上面哪一步、原始表里写了什么，写进文件的都是固定值
+    for row in rows_data:
+        for h, v in FIXED_SENDER_FIELDS.items():
+            row[SHUIDAN_HEADERS.index(h)] = v
     return _write_shuidan_workbook(rows_data)
 
 
@@ -1034,41 +1027,128 @@ def build_return_label_xlsx(orders: pd.DataFrame) -> bytes:
     return _write_shuidan_workbook(rows_data)
 
 
-def _split_kol_name(full_name: str) -> tuple:
-    """USPS 模板要拆 First/Last Name；取第一个词做 First，剩余做 Last。"""
-    parts = str(full_name or "").strip().split()
-    if not parts:
-        return "", ""
-    if len(parts) == 1:
-        return parts[0], ""
-    return parts[0], " ".join(parts[1:])
+# ============================================================
+# 深达客户单号 + 导出前自检
+# ============================================================
+def kol_customer_numbers(orders: pd.DataFrame, date_str: str, all_dates=()) -> dict:
+    """给这一天的深达单生成客户单号（规则见 kol_numbers.py）。返回的 numbers 和 orders 一行对一行。"""
+    keys = KN.unique_keys([KN.order_key(_clean_str(r.get("Handle")), _get_kol_name(r))
+                           for _, r in orders.iterrows()])
+    return KN.assign_and_save(KOL_LEDGER, date_str, keys, other_dates=all_dates)
 
 
-def build_kol_usps_csv(orders: pd.DataFrame, ship_date_str: str) -> bytes:
-    """深达水单：对齐 USPS_Template_final 59 列，喷黄=固定值，喷绿=逐单解析"""
-    try:
-        ship_date = datetime.strptime(ship_date_str, "%Y/%m/%d").strftime("%m/%d/%Y")
-    except ValueError:
-        ship_date = ship_date_str
+def kol_mapping_df(orders: pd.DataFrame, numbers: list) -> pd.DataFrame:
+    """客户单号 ↔ 达人 对照表（和导出文件同一个顺序：从大到小）。"""
+    out = []
+    for no, (_, r) in zip(numbers, orders.iterrows()):
+        info = get_recipient_info(r)
+        out.append({"客户单号": no, "达人Name": info["name"], "Handle": _clean_str(r.get("Handle")),
+                    "城市": info["city"], "州": state_to_abbr(info["state"]), "邮编": info["zip"],
+                    "款式": _clean_str(r.get("款式")), "尺码": _clean_str(r.get("Size"))})
+    df = pd.DataFrame(out, columns=["客户单号", "达人Name", "Handle", "城市", "州", "邮编", "款式", "尺码"])
+    return df.sort_values("客户单号", ascending=False).reset_index(drop=True)
 
-    rows = []
-    for _, r in orders.iterrows():
-        recip = get_recipient_info(r)
-        first, last = _split_kol_name(recip["name"])
-        row = {h: None for h in KOL_USPS_HEADERS}
-        row.update(KOL_USPS_FIXED_VALUES)
-        row["Shipping Date"] = ship_date
-        row["Recipient First Name"] = first
-        row["Recipient Last Name"] = last
-        row["Recipient Address Line 1"] = recip["street"]
-        row["Recipient Address Town/City"] = recip["city"]
-        row["Recipient State"] = state_to_abbr(recip["state"])
-        row["Recipient ZIP Code"] = recip["zip"]
-        row["Recipient Phone"] = recip["phone"]
-        rows.append(row)
 
-    df = pd.DataFrame(rows, columns=KOL_USPS_HEADERS)
-    return df.to_csv(index=False).encode("utf-8-sig")
+def kol_numbers_to_report(rep: Report, info: dict):
+    n, w = len(info["numbers"]), info["width"]
+    if not n:
+        return
+    lo, hi = min(info["numbers"]), max(info["numbers"])
+    if info["gone"]:
+        rep.check(f"深达客户单号：以前给过号的 {len(info['gone'])} 个达人现在不在表里，他们的尾号空着没再用",
+                  "同一天已经给出去的尾号不会转给别人，所以尾号中间会缺几个。",
+                  detail=pd.DataFrame([{"达人（Handle 或名字）": k, "原来的尾号": f"{v:0{w}d}"}
+                                       for k, v in sorted(info["gone"].items(), key=lambda x: x[1])]),
+                  fix="如果是在 Lark 里删了这条 / 改了日期，属正常，不用管；如果没动过，核对一下是不是导出的时候漏了。")
+    if info["new"] and len(info["new"]) < n:
+        rep.info(f"深达客户单号：这次新加了 {len(info['new'])} 单，接着原来的尾号往后排", "之前已经给过号的达人，号码没有变。")
+    rep.done("深达客户单号", f"{n} 单 · {lo} ～ {hi}（前 {KN.TOTAL_LEN - w} 位相同，尾号 {w} 位）")
+
+
+def check_shuidan_file(xlsx_bytes: bytes, n_expected: int, kind: str) -> tuple:
+    """导出前自检：把刚生成好的文件重新读一遍再查（查的是文件本身，不是内存里的数）。
+
+    kind = "客人" / "深达" / "退货"。
+    返回 (errors, warns, numbers)：errors 非空 = 这份文件不能给人下载；warns = [(标题, 明细表)]，要人看一眼；
+    numbers = 文件里「客户单号*」那一列（按文件顺序）。
+    """
+    from openpyxl import load_workbook
+    errors, warns = [], []
+    rows = list(load_workbook(io.BytesIO(xlsx_bytes)).active.iter_rows(values_only=True))
+    header = ["" if v is None else str(v) for v in rows[0]] if rows else []
+    if header != SHUIDAN_HEADERS:
+        return ["表头和 BeeShip「[订单]-导入模板」不一致（列名或顺序不对）"], warns, []
+    data = rows[1:]
+    H = {h: i for i, h in enumerate(SHUIDAN_HEADERS)}
+
+    def val(row, h):
+        v = row[H[h]]
+        return "" if v is None else str(v).strip()
+
+    if len(data) != n_expected:
+        errors.append(f"文件里有 {len(data)} 行，但这次应该是 {n_expected} 单（有订单漏了或多了）")
+    for h, want in (FIXED_RETURN_FIELDS if kind == "退货" else FIXED_SENDER_FIELDS).items():
+        bad = [i + 2 for i, row in enumerate(data) if val(row, h) != want]
+        if bad:
+            errors.append(f"「{h}」有 {len(bad)} 行不是固定值 {want}（第 {'、'.join(map(str, bad[:5]))} 行）")
+
+    required = [h for h in SHUIDAN_HEADERS if h.endswith("*")]
+    miss = []
+    for i, row in enumerate(data):
+        lost = [h for h in required if not val(row, h)]
+        if lost:
+            miss.append({"文件第几行": i + 2, "客户单号": val(row, "客户单号*"),
+                         "寄件人": val(row, "寄件人名称*"), "收件人": val(row, "收件人名称*"),
+                         "空着的必填项": "、".join(lost)})
+    if miss:
+        warns.append((f"{len(miss)} 单有必填项（带 * 的列）是空的，BeeShip 导入时这几单会失败", pd.DataFrame(miss)))
+
+    numbers = [row[H["客户单号*"]] for row in data]
+    if kind == "深达":
+        errors += KN.check_numbers(numbers)
+    else:
+        s = [str(n).strip() for n in numbers if n not in (None, "")]
+        if any(re.search(r"[eE]\+", n) for n in s):
+            errors.append("客户单号里有科学计数法（如 5.77E+17），订单号已经坏了")
+        dup = sorted({n for n in s if s.count(n) > 1})
+        if dup:
+            warns.append((f"{len(dup)} 个客户单号在文件里出现了不止一次，BeeShip 可能会拒收重复的单号",
+                          pd.DataFrame([{"文件第几行": i + 2, "客户单号": val(row, "客户单号*"),
+                                         "收件人": val(row, "收件人名称*"), "收件人地址": val(row, "收件人地址1*")}
+                                        for i, row in enumerate(data) if val(row, "客户单号*") in dup])))
+    return errors, warns, numbers
+
+
+def export_selfcheck(rep: Report, label: str, xlsx_bytes: bytes, n_expected: int, kind: str,
+                     kol_info: Optional[dict] = None) -> bool:
+    """自检结果写进汇报栏。返回 True = 可以给人下载。"""
+    errors, warns, numbers = check_shuidan_file(xlsx_bytes, n_expected, kind)
+    if kind == "深达" and kol_info is not None and not errors:
+        if sorted(map(str, numbers)) != sorted(kol_info["numbers"]):
+            errors.append("文件里的客户单号和程序生成的不是同一批")
+        unexplained = [t for t in KN.tails_missing(numbers, kol_info["width"])
+                       if t not in set(kol_info["gone"].values())]
+        if unexplained:
+            errors.append("尾号不连续，缺 " + "、".join(f"{t:0{kol_info['width']}d}" for t in unexplained[:8]))
+    for title, detail in warns:
+        rep.check(f"{label}：{title}", "", detail=detail,
+                  fix="回 Lark 把这几单缺的 / 重复的改好，重新导出再生成；或者下载后在 Excel 里手动补上。")
+    if errors:
+        rep.stop(f"{label}：导出前自检没通过，这份文件不提供下载", "；".join(errors),
+                 fix="把这句话截图发给管程序的人。")
+        return False
+    fixed = FIXED_RETURN_FIELDS if kind == "退货" else FIXED_SENDER_FIELDS
+    rep.done(f"{label} 自检通过", f"BeeShip 模板 {len(SHUIDAN_HEADERS)} 列 · {n_expected} 单 · " + " / ".join(fixed.values()))
+    return True
+
+
+def shuidan_download(xlsx_bytes: bytes, ok: bool, label: str, file_name: str, key: str):
+    if not ok:
+        st.error("这份文件导出前自检没通过，没有提供下载。原因见上面汇报栏里红色的那几条。")
+        return
+    # on_click="ignore"：点下载不重新跑页面（不然下面深达那个框会缩回去，结果看不到了）
+    st.download_button(label, data=xlsx_bytes, file_name=file_name, mime=XLSX_MIME,
+                       type="primary", width="stretch", key=key, on_click="ignore")
 
 
 # ============================================================================
@@ -1117,6 +1197,14 @@ def extract_location(loc_field: str) -> str:
 # 库位字段本来就是空的，原正则要求 \S+（至少一个非空白字符）导致整条商品被 continue 跳过、
 # 完全不出现在拣货单/发货单里。用这个占位符替代"直接丢弃"。
 NO_LOCATION_LABEL = "无固定库位·人工核对"
+# 12-04：没有库位的商品里，认得出是 B 链配件的（清单在 bchain_catalog.py：工具包 / 折叠盒 / 美甲册 / 卸甲笔 /
+# 灯胶套装 / 指甲剪 / 精华笔 / 小米胶）单独标出来；认不出的仍然是上面那个「人工核对」。
+BCHAIN_LOCATION_LABEL = "B 链配件·无库位"
+NO_LOC_LABELS = (NO_LOCATION_LABEL, BCHAIN_LOCATION_LABEL)
+
+
+def no_location_label(product: str) -> str:
+    return BCHAIN_LOCATION_LABEL if BC.identify(product) else NO_LOCATION_LABEL
 
 
 def split_shipping_info(raw: str) -> tuple:
@@ -1208,7 +1296,7 @@ def parse_customer_rows(df: pd.DataFrame, include_no_location: bool = True, bad:
                 if not include_no_location:
                     skipped.append((name, product))
                     continue
-                loc = NO_LOCATION_LABEL
+                loc = no_location_label(product)
             rows.append(dict(tracking=tracking, order_key=order_seq, name=name, address=address,
                              product=product, location=loc, size=size, note=note))
         # 12-02：Product Name 里有、库位那格没带出来的款式，以前直接漏拣；现在按「无固定库位」加进来
@@ -1217,7 +1305,7 @@ def parse_customer_rows(df: pd.DataFrame, include_no_location: bool = True, bad:
                 skipped.append((name, product))
                 continue
             rows.append(dict(tracking=tracking, order_key=order_seq, name=name, address=address,
-                             product=product, location=NO_LOCATION_LABEL, size=size, note=note))
+                             product=product, location=no_location_label(product), size=size, note=note))
     return rows, skipped
 
 
@@ -1251,7 +1339,7 @@ def parse_influencer_rows(df: pd.DataFrame, include_no_location: bool = True) ->
                 if not include_no_location:
                     skipped.append((name, product))
                     continue
-                loc = NO_LOCATION_LABEL
+                loc = no_location_label(product)
             # 每行 iterrows 本身就是一个独立订单，用行号做 order_key，Tracking 缺失也不会互相合并
             rows.append(dict(tracking=tracking, order_key=idx, name=name, address=address,
                              product=product, location=loc, size=size, note=note))
@@ -1261,7 +1349,7 @@ def parse_influencer_rows(df: pd.DataFrame, include_no_location: bool = True) ->
                 skipped.append((name, product))
                 continue
             rows.append(dict(tracking=tracking, order_key=idx, name=name, address=address,
-                             product=product, location=NO_LOCATION_LABEL, size=size, note=note))
+                             product=product, location=no_location_label(product), size=size, note=note))
     return rows, skipped
 
 
@@ -1287,7 +1375,7 @@ def make_pick_list(rows: list) -> pd.DataFrame:
     pivot["合计"] = pivot[size_cols].sum(axis=1)
     pivot = pivot[["location", "product"] + size_cols + ["合计"]]
     pivot.columns = ["库位", "款式"] + size_cols + ["合计"]
-    pivot["_no_loc"] = pivot["库位"].eq(NO_LOCATION_LABEL)
+    pivot["_no_loc"] = pivot["库位"].isin(NO_LOC_LABELS)
     return (pivot.sort_values(["_no_loc", "库位", "款式"])
                  .drop(columns="_no_loc").reset_index(drop=True))
 
@@ -1759,6 +1847,25 @@ with tab1:
                 )
 
                 address_issues_to_report(rep1, address_issues_all)
+
+                # —— 先把每份文件生成好并自检，再出汇报栏和下载按钮（自检没过的文件不提供下载）——
+                files_1 = {}
+                kol_info_1 = None
+                if len(kol_orders):
+                    kol_info_1 = kol_customer_numbers(kol_orders, sel_date_1, all_dates_1)
+                    kol_numbers_to_report(rep1, kol_info_1)
+                    _x = build_shuidan_xlsx(kol_orders, order_nos=kol_info_1["numbers"])
+                    files_1["kol"] = (_x, export_selfcheck(rep1, "深度达人水单", _x, len(kol_orders), "深达", kol_info_1))
+                if len(customer_orders):
+                    _x = build_shuidan_xlsx(customer_orders)
+                    files_1["cust"] = (_x, export_selfcheck(rep1, "客人水单", _x, len(customer_orders), "客人"))
+                if len(return_kol_orders):
+                    _x = build_return_label_xlsx(return_kol_orders)
+                    files_1["ret_kol"] = (_x, export_selfcheck(rep1, "Return Label 深度达人水单", _x, len(return_kol_orders), "退货"))
+                if len(return_cust_orders):
+                    _x = build_return_label_xlsx(return_cust_orders)
+                    files_1["ret_cust"] = (_x, export_selfcheck(rep1, "Return Label 客人水单", _x, len(return_cust_orders), "退货"))
+
                 rep1.done("水单", f"深达 {len(kol_orders)} 单 · 客户 {len(customer_orders)} 单 · Return Label {return_total} 单")
                 rep1.render()
                 if len(address_issues_all) > 0:
@@ -1771,37 +1878,27 @@ with tab1:
                     )
 
                 st.divider()
-                st.markdown("### 📥 下载水单文件（正常发货）")
+                st.markdown("### 📥 下载水单文件（正常发货 · BeeShip 模板）")
 
                 col_kol, col_other = st.columns(2)
 
                 with col_kol:
                     st.markdown("#### 🌟 深度达人水单")
-                    if len(kol_orders) == 0:
+                    if "kol" not in files_1:
                         st.info("今日无深度达人单")
                     else:
-                        kol_xlsx = build_shuidan_xlsx(kol_orders)
-                        st.download_button(
-                            f"🌟 下载深度达人水单（{len(kol_orders)} 单）",
-                            data=kol_xlsx,
-                            file_name=f"{date_compact}深度达人水单.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            type="primary", width="stretch", key="dl_kol",
-                        )
+                        shuidan_download(*files_1["kol"], f"🌟 下载深度达人水单（{len(kol_orders)} 单）",
+                                         f"{date_compact}深度达人水单.xlsx", "dl_kol")
+                        with st.expander(f"👀 客户单号对照（{len(kol_orders)} 单，程序生成）", expanded=False):
+                            st.dataframe(kol_mapping_df(kol_orders, kol_info_1["numbers"]), width="stretch", hide_index=True)
 
                 with col_other:
                     st.markdown("#### 📦 客户水单")
-                    if len(customer_orders) == 0:
+                    if "cust" not in files_1:
                         st.info("今日无客户单")
                     else:
-                        other_xlsx = build_shuidan_xlsx(customer_orders)
-                        st.download_button(
-                            f"📦 下载客户水单（{len(customer_orders)} 单）",
-                            data=other_xlsx,
-                            file_name=f"{date_compact}客人水单.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            type="primary", width="stretch", key="dl_other",
-                        )
+                        shuidan_download(*files_1["cust"], f"📦 下载客户水单（{len(customer_orders)} 单）",
+                                         f"{date_compact}客人水单.xlsx", "dl_other")
 
                 # —— Return Label 单独区域 ——
                 st.divider()
@@ -1818,7 +1915,7 @@ with tab1:
 
                     with col_ret_kol:
                         st.markdown("#### 🌟 退货 · 深度达人")
-                        if len(return_kol_orders) == 0:
+                        if "ret_kol" not in files_1:
                             st.info("今日无深度达人退货")
                         else:
                             with st.expander(f"👀 查看 {len(return_kol_orders)} 单详情", expanded=False):
@@ -1827,18 +1924,12 @@ with tab1:
                                     [c for c in ret_kol_cols if c in return_kol_orders.columns]
                                 ]
                                 st.dataframe(ret_kol_preview, width="stretch", height=200)
-                            ret_kol_xlsx = build_return_label_xlsx(return_kol_orders)
-                            st.download_button(
-                                f"↩️ 下载深度达人退货水单（{len(return_kol_orders)} 单）",
-                                data=ret_kol_xlsx,
-                                file_name=f"{date_compact}Return_Label_深度达人水单.xlsx",
-                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                type="primary", width="stretch", key="dl_return_kol",
-                            )
+                            shuidan_download(*files_1["ret_kol"], f"↩️ 下载深度达人退货水单（{len(return_kol_orders)} 单）",
+                                             f"{date_compact}Return_Label_深度达人水单.xlsx", "dl_return_kol")
 
                     with col_ret_cust:
                         st.markdown("#### 📦 退货 · 客户")
-                        if len(return_cust_orders) == 0:
+                        if "ret_cust" not in files_1:
                             st.info("今日无客户退货")
                         else:
                             with st.expander(f"👀 查看 {len(return_cust_orders)} 单详情", expanded=False):
@@ -1847,27 +1938,23 @@ with tab1:
                                     [c for c in ret_cust_cols if c in return_cust_orders.columns]
                                 ]
                                 st.dataframe(ret_cust_preview, width="stretch", height=200)
-                            ret_cust_xlsx = build_return_label_xlsx(return_cust_orders)
-                            st.download_button(
-                                f"↩️ 下载客户退货水单（{len(return_cust_orders)} 单）",
-                                data=ret_cust_xlsx,
-                                file_name=f"{date_compact}Return_Label_客人水单.xlsx",
-                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                type="primary", width="stretch", key="dl_return_cust",
-                            )
+                            shuidan_download(*files_1["ret_cust"], f"↩️ 下载客户退货水单（{len(return_cust_orders)} 单）",
+                                             f"{date_compact}Return_Label_客人水单.xlsx", "dl_return_cust")
 
                 st.caption(
-                    "💡 已强制邮编/电话/Order ID 为文本格式，"
-                    "Excel 打开不会丢失前导零或 Order ID 转科学计数法"
+                    "💡 已强制邮编/电话/客户单号 为文本格式，Excel 打开不会丢失前导零或转成科学计数法。"
+                    f"寄件人固定为 {SENDER_INFO['address1']}（{SENDER_INFO['zip']}），下单渠道固定为 {PACKAGE_DEFAULTS['channel']}。"
                 )
 
     # ============================================================
-    # 深达水单（USPS 批量导入 CSV）—— 独立可选通道，不上传不报错
+    # 深达水单（BeeShip 模板）—— 独立可选通道，不上传不报错
+    # 12-04：以前这里出的是 USPS 官网批量导入格式（59 列英文表头），BeeShip 导不进去 → 改成和客人水单同一个 BeeShip 模板
     # ============================================================
     st.divider()
-    st.markdown("### 🌟 深达水单（USPS 批量导入格式，可选）")
+    st.markdown("### 🌟 深达水单（BeeShip 模板）")
     st.caption(
-        "上传 Lark 深达水单 CSV → 选日期 → 下载 USPS 模板格式的深达水单 CSV。"
+        "上传 Lark 深达水单 CSV → 选日期 → 下载 BeeShip「[订单]-导入模板」格式的深达水单（xlsx）。"
+        "客户单号由程序自动生成（18 位、6 开头、同一天同一段前缀、尾号从 01 起，文件里从大到小排）。"
         "不上传这里不影响上面的客人水单生成。"
     )
 
@@ -1875,7 +1962,7 @@ with tab1:
 
     if lark_file_kol is not None:
         df_kol = load_lark_data(lark_file_kol.read())
-        rep_k = Report("深达水单USPS")
+        rep_k = Report("深达水单BeeShip")
         all_dates_kol = sorted(
             [d for d in df_kol["日期"].dropna().unique()
              if re.match(r"^\d{4}/\d{1,2}/\d{1,2}$", str(d))],
@@ -1883,6 +1970,10 @@ with tab1:
         )
         if not all_dates_kol:
             st.error("深达 CSV 中找不到合法日期")
+        elif "客诉类型" not in df_kol.columns or not (df_kol["客诉类型"] == "深度达人").any():
+            rep_k.stop("这份表里没有「深度达人」的记录", "深达水单只认「客诉类型」= 深度达人 的行。",
+                       fix="确认传的是 Lark「水单表 → 深度达人单」导出的 CSV；客人水单请传到上面第一个框。")
+            rep_k.render()
         else:
             sel_date_kol = st.selectbox(
                 "深达发货日期（默认最晚）",
@@ -1908,20 +1999,21 @@ with tab1:
                 rep_k.render()
                 st.warning(f"⚠️ {sel_date_kol} 没有深达订单")
             else:
-                kol_issues = build_address_issue_report(orders_kol, label_kind="深达 USPS")
+                kol_issues = build_address_issue_report(orders_kol, label_kind="深达")
                 address_issues_to_report(rep_k, kol_issues)
-                rep_k.done("深达水单", f"{len(orders_kol)} 单")
+
+                kol_info = kol_customer_numbers(orders_kol, sel_date_kol, all_dates_kol)
+                kol_numbers_to_report(rep_k, kol_info)
+                kol_xlsx = build_shuidan_xlsx(orders_kol, order_nos=kol_info["numbers"])
+                kol_ok = export_selfcheck(rep_k, "深达水单", kol_xlsx, len(orders_kol), "深达", kol_info)
+                rep_k.done("深达水单（BeeShip 模板）", f"{len(orders_kol)} 单")
                 rep_k.render()
 
                 date_compact_kol = sel_date_kol.replace("/", "")
-                kol_usps_csv = build_kol_usps_csv(orders_kol, sel_date_kol)
-                st.download_button(
-                    f"🌟 下载深达水单 CSV（{len(orders_kol)} 单，USPS 格式）",
-                    data=kol_usps_csv,
-                    file_name=f"{date_compact_kol}深达水单_USPS.csv",
-                    mime="text/csv",
-                    type="primary", width="stretch", key="dl_kol_usps",
-                )
+                shuidan_download(kol_xlsx, kol_ok, f"🌟 下载深达水单（{len(orders_kol)} 单，BeeShip 模板）",
+                                 f"{date_compact_kol}深度达人水单.xlsx", "dl_kol_beeship")
+                st.markdown("**客户单号对照**（程序生成，和下载的文件同一个顺序）")
+                st.dataframe(kol_mapping_df(orders_kol, kol_info["numbers"]), width="stretch", hide_index=True)
 
 
 # ============================================================
@@ -2033,10 +2125,13 @@ with tab2:
                        fix="需要一起打包的话，把上面的选项改成「添加」。")
 
         _pcol = "Product Name" if is_customer else "款式"
+        _miss_names = set()
         if _pcol in df.columns and need_col in df.columns:
             _miss = []
             for _, r in df.iterrows():
-                lost = missing_styles(r.get(_pcol, ""), r.get(need_col, ""))
+                # B 链配件本来就没有库位，不算「没带出库位」
+                lost = [x for x in missing_styles(r.get(_pcol, ""), r.get(need_col, "")) if not BC.identify(x)]
+                _miss_names.update(lost)
                 if lost:
                     _miss.append({"日期": _clean_str(r.get("日期")),
                                   "收件人": _clean_str(r.get("达人Name")) or split_shipping_info(_clean_str(r.get("Shipping Info")))[0],
@@ -2062,8 +2157,22 @@ with tab2:
                            detail=_empty[[c for c in ["日期", _who, "Handle", "Size", "Size'", "打包 Tracking No."] if c in _empty.columns]].reset_index(drop=True),
                            fix="回 Lark 看这几条到底发什么款，补上后重新导出；不发货的记录不用管。")
         rows_named = rows
+        _b = [r for r in rows if r["location"] == BCHAIN_LOCATION_LABEL]
+        if _b:
+            rep2.info(f"{label}：B 链配件 {len(_b)} 件（库位写的是「{BCHAIN_LOCATION_LABEL}」）",
+                      "这些不在美甲库位上，去 B 链货架拿；库存在「B 链库存扣减」页扣。",
+                      detail=pd.DataFrame([{"收件人": r["name"], "商品": r["product"],
+                                            "认成": BC.BY_KEY[BC.identify(r["product"])]["name"],
+                                            "Tracking": r["tracking"]} for r in _b]))
+        _u = [r for r in rows if r["location"] == NO_LOCATION_LABEL and r["product"] not in _miss_names]
+        if _u:
+            rep2.check(f"{label}：{len(_u)} 件商品没有库位，也认不出是哪个 B 链配件",
+                       f"拣货单 / 发货单上库位写的是「{NO_LOCATION_LABEL}」。多半是款式名拼错了，或者是还没登记的新配件。",
+                       detail=pd.DataFrame([{"收件人": r["name"], "商品": r["product"], "尺码": r["size"],
+                                             "Tracking": r["tracking"]} for r in _u]),
+                       fix="仓库按名字找货；如果是新的 B 链配件，告诉管程序的人加进 B 链商品清单。")
         nosize = [r for r in rows_named if not r["size"]]
-        nail_nosize = [r for r in nosize if r["location"] != NO_LOCATION_LABEL]
+        nail_nosize = [r for r in nosize if r["location"] not in NO_LOC_LABELS]
         if nail_nosize:
             rep2.check(f"{label}：有库位的美甲款没写尺码", "已放进拣货单的「无尺码」列，仓库不知道拿哪个码。",
                        detail=pd.DataFrame([{"收件人": r["name"], "款式": r["product"], "库位": r["location"]} for r in nail_nosize]),

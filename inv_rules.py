@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 
+import bchain_catalog as BC
 from nv_parsers import name_key as _nk, parse_shopify_slip, parse_tiktok_picking, resolve_nail_sku
 
 SIZES = ("S", "M", "L")
@@ -88,6 +89,7 @@ class Inventory:
                 self.by_name.setdefault((k, m.group(2)), sku)
                 self.name_to_base.setdefault(k, m.group(1))
         self.sku_to_name = dict(zip(self.df["SKU编码"], self.df["__name"]))
+        self.nail_keys = set(self.name_to_base)      # 库存表里有的美甲款名（判断一行是美甲还是 B 链用）
 
     def resolve(self, style: str, size: str, sku_hint: str = "") -> Tuple[str, str]:
         """返回 (SKU, 说明)。SKU 为空 = 找不到。说明以 ⚠️ 开头 = 要核对。规则：有完整 SKU 优先按 SKU。"""
@@ -112,10 +114,29 @@ class SourceResult:
     problems: List[dict] = field(default_factory=list)
     infos: List[dict] = field(default_factory=list)
     marks: List[dict] = field(default_factory=list)
+    bchain_rows: set = field(default_factory=set)   # B 链核算时：哪些行里有 B 链商品
+
+
+def is_bchain_item(inv, style, sku_hint="") -> bool:
+    """这一格写的是不是 B 链商品（工具包、折叠盒、卸甲笔…）。美甲库存和 B 链库存分开算，两边都靠它分流：
+    认得出具体商品 → 是；款名在美甲库存表里 → 不是；其余看起来像配件的 → 也归 B 链那边去核对。"""
+    if BC.keys_in_sku(sku_hint):
+        return True
+    if name_key(style) in getattr(inv, "nail_keys", ()):
+        return False
+    if BC.identify(style):
+        return True
+    return BC.looks_like_accessory(style)
 
 
 def _add(res: SourceResult, inv: Inventory, row_no, order, style, size, qty, sku_hint="", note=""):
     """把一件/几件加进 moves；找不到款或尺码 → problems / infos。qty 正=加回，负=扣。"""
+    if getattr(inv, "is_bchain", False):      # B 链核算：同一套取数规则，只认 B 链商品（见 bchain_rules.py）
+        return inv.add_move(res, row_no, order, style, size, qty, sku_hint, note)
+    if is_bchain_item(inv, style, sku_hint):
+        res.infos.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "款式": style, "尺码": txt(size),
+                          "数量": qty, "说明": "B 链商品 → 在「B 链库存扣减」页算，这里不扣"})
+        return
     sz = norm_size(size)
     base = {"来源": res.name, "表第几行": row_no, "订单/记录": order, "款式": style, "尺码": txt(size)}
     if not sz:
@@ -199,6 +220,11 @@ def rule_other_outbound(df, T: date, inv: Inventory) -> SourceResult:
                 "尺码": txt(r.get("尺码"))}
         if not style and to_int(r.get("出库数量")) in (0, None):
             continue
+        # 美甲和 B 链各算各的：不归这次核算的行整行跳过（也不进「待标记」清单，免得被提前标成已扣减）
+        if is_bchain_item(inv, style, txt(r.get("出库款式 SKU"))) != getattr(inv, "is_bchain", False):
+            if d == T and not done and not getattr(inv, "is_bchain", False):
+                res.infos.append({**base, "说明": "B 链商品 → 在「B 链库存扣减」页扣，这里不算"})
+            continue
         if d == T and done:
             res.infos.append({**base, "说明": f"今天的记录已经是「{done}」，跳过（避免重复扣）"})
             continue
@@ -215,10 +241,12 @@ def rule_other_outbound(df, T: date, inv: Inventory) -> SourceResult:
         if not q:
             res.problems.append({**base, "问题": f"出库数量「{txt(r.get('出库数量'))}」不是有效数字 → 没算"})
             continue
+        n0 = len(res.moves)
         _add(res, inv, row_no, base["订单/记录"], style, r.get("尺码"), -q, sku_hint=txt(r.get("出库款式 SKU")),
              note="其它出库")
-        res.marks.append({"表": "其它出库扣减", "表第几行": row_no, "款式": style, "尺码": txt(r.get("尺码")),
-                          "要改成": "扣减更新状态 = 已扣减"})
+        if len(res.moves) > n0:      # 真的扣了才让人去标；没算成的留着，下次还会提醒
+            res.marks.append({"表": "其它出库扣减", "表第几行": row_no, "款式": style, "尺码": txt(r.get("尺码")),
+                              "要改成": "扣减更新状态 = 已扣减"})
     return res
 
 
@@ -340,6 +368,11 @@ def rule_returns(df, T: date, inv: Inventory) -> SourceResult:
         if not style and not any(qtys.values()):
             continue
         base = {"来源": res.name, "表第几行": row_no, "订单/记录": txt(r.get("退货 Tracking")), "款式": style}
+        bmode = getattr(inv, "is_bchain", False)
+        if is_bchain_item(inv, style, txt(r.get("款式 SKU"))) != bmode:
+            if d == T and not added and not bmode:
+                res.infos.append({**base, "说明": "B 链商品 → 在「B 链库存扣减」页加回，这里不算"})
+            continue
         if added:
             if d == T:
                 res.infos.append({**base, "说明": f"今天的记录已经是「{added}」，跳过"})
@@ -354,14 +387,19 @@ def rule_returns(df, T: date, inv: Inventory) -> SourceResult:
         if d > T:
             continue
         res.picked_rows += 1
+        if bmode and not any(qtys.values()):
+            res.problems.append({**base, "问题": "B 链商品退货，但 S / M / L 三栏都没写数量 → 没加回（在任意一栏写上数量后重跑）"})
+            continue
+        n0 = len(res.moves)
         for s in SIZES:
             q = qtys[s]
             if q is None:
                 res.problems.append({**base, "尺码": s, "问题": f"{s} 栏「{txt(r.get(s))}」不是有效数字 → 没算"})
             elif q:
                 _add(res, inv, row_no, base["订单/记录"], style, s, +q, sku_hint=txt(r.get("款式 SKU")), note="退货入库")
-        res.marks.append({"表": "退货入库明细", "表第几行": row_no, "款式": style, "尺码": "",
-                          "要改成": "是否加库存 = 已加库存"})
+        if len(res.moves) > n0:      # 真的加回了才让人去标
+            res.marks.append({"表": "退货入库明细", "表第几行": row_no, "款式": style, "尺码": "",
+                              "要改成": "是否加库存 = 已加库存"})
     return res
 
 

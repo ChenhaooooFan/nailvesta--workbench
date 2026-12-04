@@ -19,6 +19,7 @@ import fitz  # PyMuPDF
 import pandas as pd
 import streamlit as st
 
+import bchain_catalog as BC
 import nv_core as C
 
 from nv_report import Report
@@ -193,8 +194,13 @@ def enrich(details: pd.DataFrame, sku_map, name_map) -> pd.DataFrame:
         pname = (m["name"] if m and m["name"] else slip_name or bsku)
         loc = m["loc"] if m else ""
         typ = m["type"] if m else ""
+        # B 链配件（精华笔、小米胶、工具包…）：图册里没登记也能认。有 SKU 只看 SKU；slip 没写 SKU 才看名字
+        bkey = (BC.keys_in_sku(bsku) or [None])[0] or (BC.key_by_name(slip_name) if not bsku else None)
+        if bkey and m is None:
+            pname = f"{BC.BY_KEY[bkey]['name']} {BC.BY_KEY[bkey]['en']}"
+            h = "图册里没有 → 按 B 链商品清单认出" + ("" if bsku else "（slip 没写 SKU，按名字认的）")
         if not loc:
-            if typ in ACCESSORY_TYPES:
+            if typ in ACCESSORY_TYPES or bkey:
                 loc = "配件/B链（无库位）"
             elif is_special(pname, size):
                 loc = "无库位(特殊款)"
