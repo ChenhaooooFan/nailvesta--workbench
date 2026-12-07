@@ -104,110 +104,241 @@ def step_no(title):
 
 
 # ───────────────────────── 外观 ─────────────────────────
+# 12-06 新外观（预览稿：工作台UI预览 v10）。规矩：
+#   · 深莓左边栏、淡粉内容区、白卡片；粉色只给「现在该点的按钮」和选中状态
+#   · 每页只有两种块：一张结果卡 + 一张清单（每行：气泡 + 标题 + 小字）
+#   · 字只有五级：28 标题 / 19 结论和区块标题 / 16 / 14 正文 / 12.5 小字
+#   · 右边的栏点了才出现。开合是纯 CSS（隐藏的单选框 + :has），不会让页面重跑
 CSS = """
 <style>
-html, body, .stApp {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-}
-.stApp {background:#F3F4F7;}
-header[data-testid="stHeader"] {background:#F3F4F7; height:2.6rem;}
-.block-container {padding-top:1.6rem; padding-bottom:3rem; max-width:1360px;}
-h1 {font-size:1.45rem !important; font-weight:700 !important; letter-spacing:-.01em;}
-h2 {font-size:1.15rem !important;} h3 {font-size:1.02rem !important;} h4 {font-size:.95rem !important;}
-[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {background:#FFFFFF;}
-[data-testid="stExpander"] details {background:#FFFFFF; border-radius:8px;}
-[data-testid="stFileUploaderDropzone"] {background:#FAFBFC; border:1px dashed #C9CED8; padding:10px 14px;}
-[data-testid="stDataFrame"] {border:1px solid #E3E6EC; border-radius:6px;}
-.stButton button, .stDownloadButton button, [data-testid="stLinkButton"] a {border-radius:6px; font-weight:600;}
-section[data-testid="stSidebar"] {border-right:1px solid #1E2633;}
-section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {border-radius:6px; margin:1px 6px;}
-section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a span {font-size:.9rem;}
-section[data-testid="stSidebar"] header, section[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] {
-  font-size:.7rem !important; letter-spacing:.06em; text-transform:uppercase; opacity:.55;}
-/* 页头 */
-.nv-crumb {font-size:.78rem; color:#7A8190; margin-bottom:2px;}
-.nv-crumb b {color:#4B5262; font-weight:600;}
-.nv-title {display:flex; align-items:center; gap:10px; margin:0 0 4px 0;}
-.nv-title .t {font-size:1.45rem; font-weight:700; color:#1B2230;}
-.nv-badge {font-size:.72rem; font-weight:700; padding:2px 8px; border-radius:4px; background:#E8EDFB; color:#3B5BDB;}
-.nv-needs {display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px 0;}
-.nv-need {font-size:.78rem; padding:3px 9px; border-radius:4px; border:1px solid #E1E4EA; background:#FFFFFF; color:#4B5262;}
-.nv-need.have {border-color:#BFE6D3; background:#F1FAF5; color:#17734E;}
-.nv-need.miss {border-style:dashed; color:#8A90A0;}
-.nv-need small {opacity:.75; margin-left:4px;}
-.nv-meta {font-size:.8rem; color:#6B7280; margin-top:4px;}
-.nv-headbar {background:#FFFFFF; border:1px solid #E3E6EC; border-radius:10px; padding:14px 18px 12px 18px; margin-bottom:14px;}
-/* 通用 */
-.nv-chip {display:inline-block; padding:2px 8px; border-radius:4px; font-size:.74rem; font-weight:600; white-space:nowrap;}
-.nv-ok {background:#E7F6EE; color:#17734E;} .nv-warn {background:#FFF3E0; color:#A85F00;}
-.nv-bad {background:#FDECEC; color:#B42318;} .nv-idle {background:#EEF0F4; color:#5B6272;}
-.nv-info {background:#E8EDFB; color:#3B5BDB;}
-.nv-hint {font-size:.78rem; color:#7A8190; margin:-2px 0 6px 0;}
-.nv-hint b {color:#4B5262;}
-.nv-flabel {font-size:.85rem; font-weight:650; color:#1B2230; margin-bottom:2px;}
-.nv-kpi {font-size:1.55rem; font-weight:750; line-height:1.15; color:#1B2230;}
-.nv-kpi-l {font-size:.78rem; color:#7A8190;}
-.nv-step {display:flex; gap:12px; align-items:center; padding:9px 2px;}
-.nv-step .no {flex:0 0 24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center;
-  font-size:.75rem; font-weight:700; background:#EEF0F4; color:#5B6272;}
-.nv-step.done .no {background:#12B76A; color:#fff;} .nv-step.warn .no {background:#F79009; color:#fff;}
-.nv-step.bad .no {background:#F04438; color:#fff;} .nv-step.next .no {background:#3B5BDB; color:#fff;}
-.nv-step .t {font-weight:650; font-size:.92rem; color:#1B2230;} .nv-step .d {font-size:.8rem; color:#7A8190;}
-.nv-alert {padding:9px 12px; border-radius:6px; margin-bottom:8px; border:1px solid; background:#fff;}
-.nv-alert.warn {border-color:#F5C98B; background:#FFFAF2;} .nv-alert.bad {border-color:#F3B2AC; background:#FFF6F5;}
-.nv-alert.info {border-color:#C7D3F8; background:#F6F8FE;} .nv-alert.ok {border-color:#BFE6D3; background:#F3FBF7;}
-.nv-alert .t {font-weight:650; font-size:.88rem; color:#1B2230;} .nv-alert .d {font-size:.8rem; color:#5B6272; margin-top:2px;}
-.nv-sec {font-size:.95rem; font-weight:700; color:#1B2230; margin:14px 0 6px 0;}
-/* 结果区：数字卡片 + 主操作卡（各页统一） */
-.nv-kcard {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:12px 16px; height:100%;}
-.nv-kcard .v {font-size:1.6rem; font-weight:750; line-height:1.2; color:#1B2230; font-variant-numeric:tabular-nums;}
-.nv-kcard .l {font-size:.78rem; color:#7A8190; margin-top:2px;}
-.nv-kcard.warn .v {color:#B54708;} .nv-kcard.bad .v {color:#B42318;} .nv-kcard.ok .v {color:#067647;}
-.nv-action {background:#fff; border:1px solid #E3E6EC; border-left:4px solid #3B5BDB; border-radius:10px;
-  padding:14px 18px; margin:14px 0 8px 0;}
-.nv-action .t {font-size:1.02rem; font-weight:700; color:#1B2230;}
-.nv-action .d {font-size:.85rem; color:#4B5262; margin-top:4px; line-height:1.6;}
-.nv-action code {background:#EEF2FF; color:#3B5BDB; padding:1px 7px; border-radius:4px; font-weight:700; font-size:.9rem;}
-/* st.metric 也做成卡片，和上面一致 */
-[data-testid="stMetric"] {background:#fff; border:1px solid #E3E6EC; border-radius:10px; padding:10px 16px;}
-[data-testid="stMetricValue"] {font-size:1.6rem; font-weight:750;}
-[data-testid="stMetricLabel"] p {font-size:.78rem; color:#7A8190;}
-/* 上传框统一 */
-[data-testid="stFileUploaderDropzone"] {background-image:none !important;}
-/* 页头「下一步」链接：允许换行，不截断 */
-[data-testid="stPageLink"] a {background:#fff; border:1px solid #C7D3F8; border-radius:8px;}
-[data-testid="stPageLink"] p {white-space:normal !important; overflow:visible !important; text-overflow:clip !important;
-  font-weight:600; color:#3B5BDB;}
-.nv-next-l {font-size:.72rem; color:#7A8190; text-align:left; margin:0 0 2px 4px;}
+:root{--nv-bg:#FCF4F6;--nv-ink:#2B2024;--nv-muted:#7B6A70;--nv-line:#F3E5E9;--nv-line2:#E7D2D9;--nv-chip:#F8ECF0;
+ --nv-accent:#B4305F;--nv-tint:#FBE9EE;--nv-ok:#1F7A4D;--nv-okbg:#E7F4EC;--nv-warn:#9A5600;--nv-warnbg:#FFF1DB;--nv-bad:#B42318;
+ --nv-sbg:#45202F;--nv-sline:#5E3044;--nv-sink:#F9EAEF;--nv-smuted:#C9A3B2;--nv-son:#643349;--nv-shover:#55293D;--nv-sacc:#F5A9C3;--nv-sok:#7FD4A6;
+ --nv-serif:"Source Han Serif SC","Noto Serif SC","Songti SC",Georgia,serif;--nv-pw:420px;--nv-pw2:340px}
+html, body, .stApp {font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;}
+header[data-testid="stHeader"] {background:transparent; height:2.6rem;}
+[data-testid="stMain"] {transition:padding .15s;}
+[data-testid="stMainBlockContainer"] {max-width:1040px; padding:2.2rem 2.5rem 4rem;}
+.nv-mi {font-family:"Material Symbols Rounded"; font-weight:400; font-style:normal; font-size:20px; line-height:1; letter-spacing:normal;
+  text-transform:none; display:inline-block; white-space:nowrap; direction:ltr; -webkit-font-feature-settings:"liga"; font-feature-settings:"liga";
+  -webkit-font-smoothing:antialiased; vertical-align:middle;}
+.nv-s {font-size:12.5px; color:var(--nv-muted);}
+/* Streamlit 给每段 markdown 留了 -16px 的下边距（配合 <p>），自己拼的块不需要 */
+[data-testid="stMarkdownContainer"]:has(> :is(.nv-res,.nv-top,.nv-sub,.nv-h1,.nv-lst,.nv-lr,.nv-h2,.nv-sec,.nv-grp,.nv-sbar,.nv-sdiv,.nv-me,
+  .nv-lark2,.nv-pn,.nv-ph,.nv-prow,.nv-kline,.nv-action,style):last-child) {margin-bottom:0;}
+.nv-r {position:absolute; opacity:0; pointer-events:none; width:0; height:0;}
+
+/* ── 页头：小字 + 标题 + 右上角图标开关 ── */
+.nv-top {display:flex; align-items:flex-end; gap:16px; margin:0 0 2px 0;}
+.nv-top .tt {flex:1; min-width:0;}
+.nv-h1 {font-family:var(--nv-serif); font-size:28px; font-weight:600; line-height:1.3; color:var(--nv-ink); margin:2px 0 0 0;}
+.nv-sub {font-size:14px; color:var(--nv-muted); margin-top:4px;}
+.nv-ibg {display:flex; gap:2px; padding:3px; border-radius:11px; background:#fff; border:1px solid var(--nv-line2);}
+.nv-ib {position:relative; width:32px; height:32px; border-radius:8px; display:grid; place-items:center; color:var(--nv-muted); cursor:pointer;}
+.nv-ib:hover {background:var(--nv-chip); color:var(--nv-ink);}
+.nv-ib.on {display:none; background:var(--nv-tint); color:var(--nv-accent);}
+.nv-ib .bd {position:absolute; top:0; right:-1px; min-width:15px; height:15px; border-radius:8px; background:#E9A23B; color:#fff; font-size:10px;
+  font-weight:700; display:grid; place-items:center; padding:0 4px; border:1.5px solid #fff;}
+body:has(#nvp-f:checked) .nv-ib.off[data-p="f"], body:has(#nvp-r:checked) .nv-ib.off[data-p="r"] {display:none;}
+body:has(#nvp-f:checked) .nv-ib.on[data-p="f"], body:has(#nvp-r:checked) .nv-ib.on[data-p="r"] {display:grid;}
+body:has(#nvc-f:checked) .nv-ib[data-p="hf"] {background:none; color:var(--nv-muted);}
+.nv-ib[data-p="hf"] {background:var(--nv-tint); color:var(--nv-accent);}
+body:has(#nvc-t:checked) .nv-ib[data-p="ht"] {background:var(--nv-tint); color:var(--nv-accent);}
+body:has(#nvc-t:checked) .nv-ib[data-p="ht"] .bd {display:none;}
+
+/* ── 结果卡 ── */
+[class*="st-key-nvres"] {background:#fff; border:1px solid var(--nv-line2); border-radius:14px; padding:18px 20px; margin-top:14px;}
+.nv-res {display:flex; gap:14px; align-items:center;}
+.nv-ri {width:36px; height:36px; border-radius:50%; display:grid; place-items:center; flex:none;}
+.nv-ri.ok {background:var(--nv-okbg); color:var(--nv-ok);} .nv-ri.warn {background:var(--nv-warnbg); color:var(--nv-warn);}
+.nv-ri.bad {background:#FDECEA; color:var(--nv-bad);} .nv-ri.go {background:var(--nv-tint); color:var(--nv-accent);}
+.nv-rt {flex:1; min-width:0; display:flex; flex-direction:column;}
+.nv-rt > b {font-size:19px; font-weight:600; line-height:1.4; color:var(--nv-ink);}
+.nv-rt .nv-s {line-height:1.6;}
+.nv-tl {font-size:12.5px; color:var(--nv-muted); text-decoration:underline; text-decoration-color:var(--nv-line2); text-underline-offset:3px;
+  cursor:pointer; margin-left:8px;}
+.nv-tl:hover {color:var(--nv-ink);}
+.nv-kline {font-size:12.5px; color:var(--nv-muted); margin:2px 0 4px 0;}
+.nv-kline b {color:var(--nv-ink); font-weight:600;} .nv-kline .warn b {color:var(--nv-warn);} .nv-kline .bad b {color:var(--nv-bad);}
+.nv-action {margin-top:10px;}
+.nv-action .t {font-size:16px; font-weight:700; color:var(--nv-ink);}
+.nv-action .d {font-size:12.5px; color:var(--nv-muted); margin-top:2px; line-height:1.6;}
+.nv-action code {background:var(--nv-chip); color:var(--nv-ink); padding:1px 7px; border-radius:4px; font-weight:600;}
+
+/* ── 清单：每一行长得一样 ── */
+.nv-h2 {font-size:19px; font-weight:700; color:var(--nv-ink); margin:26px 0 10px 0; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;}
+.nv-h2 .nv-s {font-weight:400;}
+.nv-lst {background:#fff; border:1px solid var(--nv-line2); border-radius:14px; overflow:hidden;}
+.nv-lr {position:relative; border-top:1px solid var(--nv-line);}
+.nv-lst > .nv-r:first-child + .nv-lr, .nv-lst > .nv-lr:first-child {border-top:0;}
+.nv-lh {display:flex; gap:12px; align-items:center; padding:13px 18px; cursor:pointer; margin:0;}
+.nv-lh:hover {background:#FDF7F9;}
+.nv-lh .t {flex:1; min-width:0; font-weight:600; font-size:14px; color:var(--nv-ink);}
+.nv-lh .go {color:var(--nv-line2);} .nv-lh:hover .go {color:var(--nv-muted);}
+.nv-lr .x {display:none; position:absolute; inset:0; cursor:pointer;}
+.nv-r:checked + .nv-lr {background:var(--nv-tint);} .nv-r:checked + .nv-lr .nv-lh:hover {background:var(--nv-tint);}
+.nv-r:checked + .nv-lr .x {display:block;} .nv-r:checked + .nv-lr .go {color:var(--nv-accent);}
+.nv-bdg {font-size:12px; font-weight:700; width:68px; padding:2px 0; text-align:center; border-radius:99px; white-space:nowrap; flex:none; display:inline-block;}
+.nv-bdg.bad {background:var(--nv-bad); color:#fff;} .nv-bdg.warn {background:var(--nv-warnbg); color:var(--nv-warn);}
+.nv-bdg.idle {background:var(--nv-chip); color:var(--nv-muted);} .nv-bdg.ok {background:var(--nv-okbg); color:var(--nv-ok);}
+
+/* ── 右边的栏：白底，点了才出现 ── */
+.nv-pn, [class*="st-key-nvpanel"] {display:none; position:fixed; top:0; right:0; bottom:0; width:var(--nv-pw); background:#fff;
+  border-left:1px solid var(--nv-line2); z-index:100; overflow-y:auto; padding:3.2rem 20px 28px 20px; box-sizing:border-box;}
+.nv-r:checked + .nv-lr + .nv-pn {display:block;}
+body:has(#nvp-r:checked) #nvpn-r {display:block;}
+body:has(#nvp-f:checked) .st-key-nvpanel_files {display:flex;}
+body:has(input[name="nvp"]:checked:not(#nvp-0)) [data-testid="stMain"] {padding-right:var(--nv-pw);}
+.nv-ph {display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; color:var(--nv-ink); padding-bottom:12px;
+  border-bottom:1px solid var(--nv-line); margin-bottom:4px;}
+.nv-ph .sp {flex:1;} .nv-ph .nv-s {font-weight:400;}
+.nv-x {width:30px; height:30px; border-radius:8px; display:grid; place-items:center; color:var(--nv-muted); cursor:pointer;}
+.nv-x:hover {background:var(--nv-chip); color:var(--nv-ink);}
+.nv-dt {padding-top:14px;}
+.nv-dt .h3 {font-size:16px; font-weight:700; line-height:1.45; margin:12px 0 0 0; color:var(--nv-ink);}
+.nv-dt .k {display:block; margin-top:18px; font-size:12.5px; color:var(--nv-muted);}
+.nv-dt .p {margin:3px 0 0 0; font-size:14px; line-height:1.6; color:var(--nv-ink);}
+.nv-tbw {overflow-x:auto; margin-top:6px; border:1px solid var(--nv-line2); border-radius:10px;}
+.nv-tbw table {border-collapse:collapse; font-size:12.5px; white-space:nowrap; width:100%; margin:0;}
+.nv-tbw th {text-align:left !important; font-weight:600; color:var(--nv-muted); background:#FDF8F9; padding:6px 10px !important; border:0 !important; border-bottom:1px solid var(--nv-line2) !important;}
+.nv-tbw td {padding:6px 10px !important; border:0 !important; border-top:1px solid var(--nv-line) !important; color:var(--nv-ink);}
+.nv-prow {display:flex; gap:10px; align-items:flex-start; padding:12px 0; border-bottom:1px solid var(--nv-line);}
+.nv-prow .nv-mi {font-size:18px; color:var(--nv-ok); margin-top:2px;}
+.nv-prow .dot {width:8px; height:8px; border-radius:50%; background:#E9A23B; margin:7px 5px 0 5px; flex:none;}
+.nv-prow .pt {flex:1; min-width:0;} .nv-prow b {display:block; font-weight:600; font-size:14px; color:var(--nv-ink);}
+.nv-prow .nv-s {display:block; overflow-wrap:anywhere;} .nv-prow .n {white-space:nowrap; padding-top:1px;}
+/* 首页：今日文件（默认开）+ 表格体检，可以同时开 */
+body:has(#nvc-f):not(:has(#nvc-f:checked)) .st-key-nvpanel_hfiles {display:flex; width:var(--nv-pw2);}
+body:has(#nvc-t:checked) #nvpn-t {display:block; width:var(--nv-pw2);}
+body:has(#nvc-f):not(:has(#nvc-f:checked)):has(#nvc-t:checked) #nvpn-t {right:var(--nv-pw2);}
+body:has(#nvc-f):not(:has(#nvc-f:checked)) [data-testid="stMain"], body:has(#nvc-t:checked) [data-testid="stMain"] {padding-right:var(--nv-pw2);}
+body:has(#nvc-f):not(:has(#nvc-f:checked)):has(#nvc-t:checked) [data-testid="stMain"] {padding-right:calc(var(--nv-pw2) * 2);}
+/* 首页清单：page_link 也排成同样的行 */
+.st-key-nvlist_home {background:#fff; border:1px solid var(--nv-line2); border-radius:14px; overflow:hidden; gap:0 !important;}
+.st-key-nvlist_home > div {border-top:1px solid var(--nv-line);} .st-key-nvlist_home > div:first-child {border-top:0;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] {display:flex; gap:12px; align-items:center; padding:13px 18px; border-radius:0; margin:0; background:none;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"]:hover {background:#FDF7F9;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] p {font-weight:600; font-size:14px; color:var(--nv-ink); white-space:normal;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] p span {font-weight:400; font-size:12.5px !important; color:var(--nv-muted);}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] > span:last-of-type {flex:1; min-width:0;}
+.st-key-nvlist_home [data-testid="stPageLink"], .st-key-nvlist_home [data-testid="stPageLink"] > div {width:100%;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] {width:100%; box-sizing:border-box;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"]::after {margin-left:auto;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] > span:has([data-testid="stIconMaterial"]) {display:none;}
+.st-key-nvlist_home [data-testid="stPageLink-NavLink"] p {line-height:1.5;}
+.st-key-nvlist_home .nv-lr {border-top:0;}
+.st-key-nvres_home [data-testid="stPageLink-NavLink"] {background:var(--nv-accent); border-radius:9px; padding:8px 16px; justify-content:center;}
+.st-key-nvres_home [data-testid="stPageLink-NavLink"] p, .st-key-nvres_home [data-testid="stPageLink-NavLink"] [data-testid="stIconMaterial"] {color:#fff; font-weight:600; font-size:14px;}
+.st-key-nvres_home [data-testid="stPageLink-NavLink"]:hover {filter:brightness(.92);}
+[class*="st-key-nvres"]:not(.st-key-nvres_home) [data-testid="stPageLink-NavLink"] {background:#fff; border:1px solid var(--nv-line2); border-radius:9px; padding:7px 14px; justify-content:center;}
+[class*="st-key-nvres"]:not(.st-key-nvres_home) [data-testid="stPageLink-NavLink"]:hover {border-color:var(--nv-muted);}
+[class*="st-key-nvres"]:not(.st-key-nvres_home) [data-testid="stPageLink-NavLink"] p {font-weight:600; font-size:14px; color:var(--nv-ink);}
+.st-key-nvnext [data-testid="stPageLink-NavLink"] {background:#fff; border:1px solid var(--nv-line2); border-radius:9px; padding:8px 16px; justify-content:center;}
+.st-key-nvnext [data-testid="stPageLink-NavLink"]:hover {border-color:var(--nv-muted);}
+.st-key-nvnext [data-testid="stPageLink-NavLink"] p {font-weight:600; font-size:14px; color:var(--nv-ink);}
+.st-key-nvnext {margin-top:14px;}
+
+/* ── 左边栏 ── */
+section[data-testid="stSidebar"] {border-right:0;}
+[data-testid="stSidebarUserContent"] {padding-top:.4rem;}
+[data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {gap:2px;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {display:flex; align-items:flex-start; gap:11px; padding:7px 10px; border-radius:9px; margin:0;
+  color:var(--nv-sink); background:none;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {background:var(--nv-shover);}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p {font-size:13.5px; line-height:1.35; color:inherit; white-space:normal;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p span {font-size:11.5px !important; color:var(--nv-smuted); font-weight:400;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] [data-testid="stIconMaterial"] {font-size:18px; color:inherit; margin-top:1px;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] > span:last-of-type {flex:1; min-width:0;}
+.nv-sprog {margin:12px 10px 0 10px; font-size:12px; color:var(--nv-smuted); display:flex; justify-content:space-between;}
+.nv-sbar {height:4px; background:var(--nv-sline); border-radius:9px; margin:6px 10px 2px 10px; overflow:hidden;}
+.nv-sbar i {display:block; height:100%; background:var(--nv-sacc); border-radius:9px;}
+.nv-grp {display:flex; justify-content:space-between; align-items:baseline; margin:14px 10px 2px 10px; font-size:11px; letter-spacing:.12em;
+  color:var(--nv-smuted); font-weight:700;}
+.nv-grp span {font-weight:500; letter-spacing:0; font-size:11.5px;}
+.nv-sdiv {border-top:1px solid var(--nv-sline); margin:12px 0 8px 0;}
+.nv-me {display:flex; align-items:center; gap:10px; font-size:13px; color:var(--nv-sink);}
+.nv-me i {width:28px; height:28px; border-radius:50%; background:var(--nv-son); color:#fff; display:grid; place-items:center; font-style:normal; font-weight:700; font-size:12px; flex:none;}
+.nv-me small {display:block; font-size:11.5px; color:var(--nv-smuted);}
+.nv-lark {display:block; text-align:center; padding:8px; border-radius:9px; background:#fff; color:var(--nv-sbg) !important; text-decoration:none !important; font-weight:600; font-size:13.5px;}
+.nv-lark2 {text-align:center; font-size:11.5px; margin-top:6px; color:var(--nv-smuted);} .nv-lark2 a {color:inherit !important;}
+
+/* ── Streamlit 自带控件，统一成同一套 ── */
+h2 {font-size:19px !important; font-weight:700 !important;} h3 {font-size:19px !important; font-weight:700 !important; padding-top:1.1rem !important;}
+h4 {font-size:16px !important; font-weight:700 !important;}
+.stButton button, .stDownloadButton button, [data-testid="stLinkButton"] a {border-radius:9px; font-weight:600;}
+[data-testid="stExpander"] details {background:#fff; border-radius:12px; border-color:var(--nv-line2);}
+[data-testid="stFileUploaderDropzone"] {background:#fff; background-image:none !important; border:1.5px dashed #DDB9C5; border-radius:14px; padding:14px 16px;}
+[data-testid="stDataFrame"] {border:1px solid var(--nv-line2); border-radius:10px; overflow:hidden;}
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {background:#fff; border-radius:14px;}
+[data-testid="stAlert"] {border-radius:12px;}
+[data-testid="stMetric"] {background:#fff; border:1px solid var(--nv-line2); border-radius:14px; padding:10px 16px;}
+[data-testid="stMetricValue"] {font-size:19px; font-weight:600;} [data-testid="stMetricLabel"] p {font-size:12.5px; color:var(--nv-muted);}
+hr {border-color:var(--nv-line2) !important;}
+/* 沿用旧名字的小零件 */
+.nv-crumb {font-size:12.5px; color:var(--nv-muted);} .nv-crumb b {font-weight:400;}
+.nv-title .t {font-family:var(--nv-serif); font-size:28px; font-weight:600; color:var(--nv-ink);}
+.nv-chip {display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; font-weight:700; white-space:nowrap;}
+.nv-ok {background:var(--nv-okbg); color:var(--nv-ok);} .nv-warn {background:var(--nv-warnbg); color:var(--nv-warn);}
+.nv-bad {background:#FDECEA; color:var(--nv-bad);} .nv-idle, .nv-info {background:var(--nv-chip); color:var(--nv-muted);}
+.nv-hint {font-size:12.5px; color:var(--nv-muted); margin:-2px 0 6px 0; line-height:1.6;} .nv-hint b {color:var(--nv-ink); font-weight:600;}
+.nv-flabel {font-size:14px; font-weight:600; color:var(--nv-ink); margin-bottom:2px;}
+.nv-sec {font-size:19px; font-weight:700; color:var(--nv-ink); margin:26px 0 10px 0;}
+.nv-alert {padding:12px 16px; border-radius:12px; margin-bottom:8px; border:1px solid var(--nv-line2); background:#fff;}
+.nv-alert .t {font-weight:600; font-size:14px; color:var(--nv-ink);} .nv-alert .d {font-size:12.5px; color:var(--nv-muted); margin-top:2px;}
+@media (max-width:1100px){:root{--nv-pw:340px;--nv-pw2:290px}}
 </style>
 """
 
+NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/format_list_bulleted:", "B4 赠品标注": ":material/redeem:",
+            "独立站拣货单": ":material/shopping_bag:", "水单": ":material/water_drop:", "① 库存扣减中心": ":material/inventory_2:",
+            "B 链库存扣减": ":material/home_repair_service:", "② TK 后台库存上传": ":material/cloud_upload:",
+            "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:",
+            "运行记录": ":material/history:", "设置": ":material/settings:"}
+NAV_GROUPS = [("订单履约", STEP_ORDER[:4]), ("库存", STEP_ORDER[4:])]
+
+
+def esc(text) -> str:
+    """放进自己拼的 HTML 里用：转义，去掉换行（st.markdown 里空行会把 HTML 打断），$ 不让它变成公式。"""
+    import html as _h
+    return re.sub(r"\s*\n\s*", " ", _h.escape(str(text))).replace("$", "&#36;")
+
+
+def mi(name, cls=""):
+    """细线小图标（Streamlit 自带的 Material Symbols 字体）。"""
+    return f"<span class='nv-mi {cls}'>{name}</span>"
+
+
+def _css_str(s):
+    return str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("<", "‹")
+
 
 def kpis(items):
-    """一排数字卡片。items: [(数字, 说明, 语气)]，语气 = ''/'ok'/'warn'/'bad'。"""
-    cols = st.columns(len(items))
-    for col, it in zip(cols, items):
+    """结果卡里的一行小字：几个数。items: [(数字, 说明, 语气)]，语气 = ''/'ok'/'warn'/'bad'。"""
+    parts = []
+    for it in items:
         v, label, tone = (list(it) + [""])[:3]
-        col.markdown(f"<div class='nv-kcard {tone}'><div class='v'>{v}</div><div class='l'>{label}</div></div>",
-                     unsafe_allow_html=True)
+        parts.append(f"<span class='{tone if tone in ('warn', 'bad') else ''}'><b>{v}</b> {label}</span>")
+    st.markdown("<div class='nv-kline'>" + "　·　".join(parts) + "</div>", unsafe_allow_html=True)
 
 
 def action_card(title, desc_html=""):
-    """结果区的主操作说明卡（下面紧跟按钮）。"""
+    """结果区的主操作说明（下面紧跟按钮）。"""
+    title = re.sub(r"^[^\w（(「【①-⑳]+\s*", "", str(title))      # 开头的 emoji 不要了
     st.markdown(f"<div class='nv-action'><div class='t'>{title}</div>"
                 + (f"<div class='d'>{desc_html}</div>" if desc_html else "") + "</div>", unsafe_allow_html=True)
 
 
 def copy_button(text: str, label: str, key: str = "", primary: bool = False):
     """真正能用的复制按钮。st.markdown 里的 <button onclick> 会被 Streamlit 去掉，所以用组件。
-    primary=True 是蓝底主按钮（这一页最主要的操作），否则是白底次按钮。"""
+    primary=True 是粉底主按钮（这一页最主要的操作），否则是白底次按钮。"""
     import json
     import streamlit.components.v1 as components
-    bg, fg, bd = ("#3B5BDB", "#fff", "#3B5BDB") if primary else ("#fff", "#1B2230", "#D5D9E0")
+    label = re.sub(r"^[^\w（(「【]+\s*", "", str(label))
+    bg, fg, bd = ("#B4305F", "#fff", "#B4305F") if primary else ("#fff", "#2B2024", "#E7D2D9")
     components.html(f"""
 <style>html,body{{margin:0;padding:0;overflow:hidden}}</style>
-<button id="b" style="width:100%;height:40px;border:1px solid {bd};border-radius:6px;background:{bg};color:{fg};
- font:600 14px Inter,-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;cursor:pointer">{label}</button>
+<button id="b" style="width:100%;height:40px;border:1px solid {bd};border-radius:9px;background:{bg};color:{fg};
+ font:600 14px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;cursor:pointer">{label}</button>
 <script>
 const t = {json.dumps(text)};
 const b = document.getElementById('b');
@@ -217,8 +348,8 @@ b.onclick = async () => {{
     const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
     try {{ ok = document.execCommand('copy'); }} catch (e2) {{}} a.remove();
   }}
-  b.textContent = ok ? '✓ 已复制，去表格里粘贴' : '复制失败，请展开下面手动复制';
-  b.style.background = ok ? '#12B76A' : '#F04438'; b.style.borderColor = b.style.background; b.style.color = '#fff';
+  b.textContent = ok ? '已复制，去表格里粘贴' : '复制失败，请展开下面手动复制';
+  b.style.background = ok ? '#1F7A4D' : '#B42318'; b.style.borderColor = b.style.background; b.style.color = '#fff';
   setTimeout(() => {{ b.textContent = {json.dumps(label)}; b.style.background = '{bg}'; b.style.borderColor = '{bd}'; b.style.color = '{fg}'; }}, 3000);
 }};
 </script><!-- {key} -->""", height=40)
@@ -401,17 +532,33 @@ def _cols(raw):
 
 def file_input(kinds, label, key, types=None, optional=False, auto=True):
     """文件输入框：今天已有的文件直接用（可换），没有才让传。返回 HubFile 或 None。
-    kinds: 可接受的文件种类（按优先顺序）；也接受单个字符串。"""
+    kinds: 可接受的文件种类（按优先顺序）；也接受单个字符串。
+
+    放在哪：今天已经有这份文件 → 选择框收进右边「这一步用的文件」栏（点右上角文件夹图标打开），
+    页面上只在结果卡里写一句「用了几份文件」；今天还没有 → 上传框留在页面中间。"""
     kinds = [kinds] if isinstance(kinds, str) else list(kinds)
     cands = [e for k in kinds for e in files_today(k)]
+    panel = st.session_state.get("_nv_fpanel")
+    # 进右边栏的：今天已有的；可选、今天还没有的（不占页面中间的位置，文件夹图标上有数字提醒）
+    box = panel if (panel is not None and auto and (cands or optional)) else st.container()
+    with box:
+        f = _file_input(kinds, cands, label, key, types, optional, auto)
+    if f is not None:
+        e = getattr(f, "entry", None)
+        st.session_state.setdefault("_nv_used", []).append(
+            (re.sub(r"（.*?）", "", label), describe(e) if e else getattr(f, "name", "")))
+    return f
+
+
+def _file_input(kinds, cands, label, key, types, optional, auto):
     users = []
     for k in kinds:
         users += [u for u in FILE_KINDS.get(k, {}).get("users", []) if u not in users]
     here = st.session_state.get("nv_page_title", "")
     others = [u for u in users if u != here]
-    opt = " <span style='font-weight:400;color:#8A90A0'>（可选）</span>" if optional else ""
+    opt = " <span style='font-weight:400;color:#7B6A70'>（可选）</span>" if optional else ""
     st.markdown(f"<div class='nv-flabel'>{label}{opt}</div>", unsafe_allow_html=True)
-    UP = "⬆️ 传一份新的…"
+    UP = "传一份新的…"
     chosen = None
     if cands:
         NO = "— 先不用 —"
@@ -424,7 +571,6 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
         if pick != UP:
             chosen = HubFile(cands[pick])
             k = cands[pick]["kind"]
-            tip = FILE_KINDS.get(k, {})
             msg = f"今天已有，直接用。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
             if k == "核算后库存":
                 msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
@@ -455,44 +601,148 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
     return HubFile(e) if e else f
 
 
+# ───────────────────────── 今天做到哪一步 ─────────────────────────
+def step_state(title, log=None):
+    """这一步今天最后一次运行的记录；没跑过是 None。"""
+    log = runlog(today()) if log is None else log
+    tools = PAGE_META[title]["tools"]
+    hits = [e for e in log if e["tool"] in tools]
+    return hits[-1] if hits else None
+
+
+def needs_status(title):
+    """这一页要的每份文件：[(名字, 今天最新那份 或 None, 从哪来)]。"""
+    out = []
+    for need in PAGE_META.get(title, {}).get("needs", []):
+        alts = need.split("|")
+        e = next((latest(a) for a in alts if latest(a)), None)
+        k = e["kind"] if e else alts[-1]
+        out.append((FILE_KINDS.get(k, {}).get("short", k), e, FILE_KINDS.get(alts[-1], {}).get("how", "")))
+    return out
+
+
+# ───────────────────────── 左边栏 ─────────────────────────
+def sidebar(pages, current):
+    """8 步分两组；每步下面写几点、谁做的；右边是状态（✓ / 几项要核对 / 接下来）。"""
+    log = runlog(today())
+    states = {t: step_state(t, log) for t in STEP_ORDER}
+    nxt = next((t for t in STEP_ORDER if not states[t]), None)
+    n_done = sum(1 for t in STEP_ORDER if states[t])
+    css = []
+    mark_base = "margin-left:auto;flex:none;margin-top:1px;font-size:11px;font-weight:700;"
+
+    def link(title, k, sub=""):
+        if title not in pages:
+            return
+        sub = str(sub).replace("[", "［").replace("]", "］")
+        with st.container(key=f"nvnav_{k}"):
+            st.page_link(pages[title], label=f"{title}  \n:small[{sub}]" if sub else title, icon=NAV_ICON.get(title))
+        if title == current:
+            css.append(f".st-key-nvnav_{k} a{{background:var(--nv-son) !important;color:#fff !important}}"
+                       f".st-key-nvnav_{k} a p{{font-weight:700}}.st-key-nvnav_{k} a p span{{color:inherit !important;opacity:.72}}")
+
+    with st.sidebar:
+        link("今日工作台", "home")
+        now = now_la()
+        st.markdown(f"<div class='nv-sprog'><span>{now:%m/%d} 周{'一二三四五六日'[now.weekday()]} · 洛杉矶 {now:%H:%M}</span>"
+                    f"<span>{n_done} / {len(STEP_ORDER)}</span></div>"
+                    f"<div class='nv-sbar'><i style='width:{100 * n_done // len(STEP_ORDER)}%'></i></div>", unsafe_allow_html=True)
+        for gname, titles in NAV_GROUPS:
+            g_done = sum(1 for t in titles if states[t])
+            st.markdown(f"<div class='nv-grp'>{gname}<span>做完 {g_done} / {len(titles)}</span></div>", unsafe_allow_html=True)
+            for t in titles:
+                k, e = STEP_ORDER.index(t), states[t]
+                if e:
+                    sub = f"{e['ts'][11:16]} · {e['who']}"
+                    if e["status"] == "ok":
+                        css.append(f'.st-key-nvnav_{k} a::after{{content:"✓";{mark_base}font-size:14px;color:var(--nv-sok)}}')
+                    else:
+                        n = "!" if e["status"] == "bad" else str(e.get("n_check") or "!")
+                        bg = "#D9534F" if e["status"] == "bad" else "#E9A23B"
+                        css.append(f'.st-key-nvnav_{k} a::after{{content:"{_css_str(n)}";{mark_base}min-width:18px;height:18px;'
+                                   f'border-radius:9px;background:{bg};color:#fff;display:grid;place-items:center;padding:0 5px}}')
+                elif t == nxt:
+                    miss = [n for n, have, _ in needs_status(t) if not have]
+                    sub = "文件齐了，可以做" if not miss else f"还缺 {miss[0]}" + (f" 等 {len(miss)} 份" if len(miss) > 1 else "")
+                    css.append(f'.st-key-nvnav_{k} a::after{{content:"接下来";{mark_base}color:var(--nv-sacc)}}')
+                else:
+                    sub = "还没做"
+                    if t != current:
+                        css.append(f".st-key-nvnav_{k} a{{color:var(--nv-smuted) !important}}")
+                link(t, k, sub)
+        st.markdown("<div class='nv-sdiv'></div>", unsafe_allow_html=True)
+        for t in ("新款拣货程序更新", "运行记录", "设置"):
+            link(t, {"新款拣货程序更新": "new", "运行记录": "log", "设置": "set"}[t])
+        st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
+
+
 # ───────────────────────── 页头 ─────────────────────────
+def _panel_head(title, close_for, extra=""):
+    return (f"<div class='nv-ph'>{title}" + (f"<span class='nv-s'>{extra}</span>" if extra else "")
+            + f"<span class='sp'></span><label class='nv-x' for='{close_for}' title='收起'>{mi('close')}</label></div>")
+
+
 def page_header(title, pages):
-    meta = PAGE_META.get(title)
+    """每个程序页最上面：小字（第几步）+ 标题 + 右上角两个图标开关（文件 / 说明）。
+    右边的两栏在这里建好：文件栏是 Streamlit 容器（file_input 的选择框会放进去），说明栏是纯 HTML。"""
     st.session_state["nv_page_title"] = title
+    st.session_state["_nvr_n"] = 0
+    st.session_state["_nv_used"] = []
+    st.session_state["_nv_fpanel"] = None
+    meta = PAGE_META.get(title)
     if not meta:
         return
     no = step_no(title)
+    needs = needs_status(title)
+    n_miss = sum(1 for _, e, _ in needs if not e)
+    crumb = f"{esc(meta['section'])} · 第 {no} 步，共 {len(STEP_ORDER)} 步" if no else esc(meta["section"])
+    bd = f"<span class='bd'>{n_miss}</span>" if n_miss else ""
+    st.markdown(
+        "<input class='nv-r' type='radio' name='nvp' id='nvp-0'><input class='nv-r' type='radio' name='nvp' id='nvp-f'>"
+        "<input class='nv-r' type='radio' name='nvp' id='nvp-r'>"
+        f"<div class='nv-top'><div class='tt'><div class='nv-crumb'>{crumb}</div><div class='nv-h1'>{esc(title)}</div></div>"
+        "<div class='nv-ibg'>"
+        f"<label class='nv-ib off' data-p='f' for='nvp-f' title='这一步用的文件'>{mi('folder')}{bd}</label>"
+        f"<label class='nv-ib on' data-p='f' for='nvp-0' title='收起'>{mi('folder')}</label>"
+        f"<label class='nv-ib off' data-p='r' for='nvp-r' title='这一步的说明'>{mi('menu_book')}</label>"
+        f"<label class='nv-ib on' data-p='r' for='nvp-0' title='收起'>{mi('menu_book')}</label>"
+        "</div></div>"
+        # 说明栏
+        "<div class='nv-pn' id='nvpn-r'>" + _panel_head("这一步的说明", "nvp-0")
+        + f"<div class='nv-prow'><div class='pt'><b>做完会得到</b><span class='nv-s'>{esc(meta['makes'])}</span></div></div>"
+        + (f"<div class='nv-prow'><div class='pt'><b>小提示</b><span class='nv-s'>{esc(meta['tip'])}</span></div></div>" if meta.get("tip") else "")
+        + "".join(f"<div class='nv-prow'><div class='pt'><b>{esc(n)}</b><span class='nv-s'>从哪来：{esc(how)}</span></div></div>"
+                  for n, _, how in needs if how)
+        + "</div>", unsafe_allow_html=True)
+    # 文件栏
+    panel = st.container(key="nvpanel_files")
+    with panel:
+        dot = "<i class='dot'></i>"
+        rows = "".join(
+            f"<div class='nv-prow'>{mi('check_circle') if e else dot}<div class='pt'><b>{esc(n)}</b>"
+            f"<span class='nv-s'>{esc(e['name']) if e else '今天还没有'}</span></div>"
+            + (f"<span class='nv-s n'>{e['at']:%H:%M} {esc(e['who'])}</span>" if e else "") + "</div>"
+            for n, e, _ in needs)
+        st.markdown(_panel_head("这一步用的文件", "nvp-0", f"{len(needs) - n_miss} / {len(needs)} 份") + rows
+                    + "<div class='nv-s' style='margin-top:12px'>要换成别的版本，在下面选；今天还没有的，页面中间会有上传框。</div>",
+                    unsafe_allow_html=True)
+    st.session_state["_nv_fpanel"] = panel
+
+
+def simple_header(title, crumb="", sub=""):
+    """没有步骤的页面（运行记录、设置）用的页头。"""
+    st.markdown((f"<div class='nv-crumb'>{esc(crumb)}</div>" if crumb else "") + f"<div class='nv-h1'>{esc(title)}</div>"
+                + (f"<div class='nv-sub'>{esc(sub)}</div>" if sub else ""), unsafe_allow_html=True)
+
+
+def page_footer(title, pages):
+    """每个步骤页最下面：下一步。"""
+    no = step_no(title)
     nxt = STEP_ORDER[no] if no and no < len(STEP_ORDER) else None
-    chips = []
-    for need in meta["needs"]:
-        alts = need.split("|")
-        e = next((latest(a) for a in alts if latest(a)), None)
-        nm = FILE_KINDS.get(alts[-1] if not e else e["kind"], {}).get("short", alts[0])
-        if e:
-            chips.append(f"<span class='nv-need have'>✓ {nm}<small>{e['at']:%H:%M} {e['who']}</small></span>")
-        else:
-            nm0 = " / ".join(FILE_KINDS.get(a, {}).get("short", a) for a in alts)
-            chips.append(f"<span class='nv-need miss' title='{FILE_KINDS.get(alts[-1], {}).get('how', '')}'>○ {nm0}</span>")
-    last = [e for e in runlog(today()) if e["tool"] in meta["tools"]]
-    status = ""
-    if last:
-        e = last[-1]
-        status = {"ok": chip(f"今天 {e['ts'][11:16]} 已跑 · 正常", "ok"),
-                  "warn": chip(f"今天 {e['ts'][11:16]} 已跑 · {e['n_check']} 项要核对", "warn"),
-                  "bad": chip(f"今天 {e['ts'][11:16]} 已跑 · 不能直接用", "bad")}[e["status"]]
-    step_txt = f"<span class='nv-badge'>第 {no} / {len(STEP_ORDER)} 步</span>" if no else ""
-    with st.container():
-        c1, c2 = st.columns([5, 1.6], vertical_alignment="bottom")
-        c1.markdown(
-            f"<div class='nv-crumb'>中台工作台 › <b>{meta['section']}</b></div>"
-            f"<div class='nv-title'><span class='t'>{title}</span>{step_txt}{status}</div>"
-            f"<div class='nv-needs'>{''.join(chips)}</div>"
-            f"<div class='nv-meta'>产出：{meta['makes']}" + (f"　·　💡 {meta['tip']}" if meta.get("tip") else "") + "</div>",
-            unsafe_allow_html=True)
-        if nxt and nxt in pages:
-            c2.markdown("<div class='nv-next-l'>下一步</div>", unsafe_allow_html=True)
-            c2.page_link(pages[nxt], label=nxt, icon="➡️")
-    st.divider()
+    if nxt and nxt in pages:
+        _, c = st.columns([2, 1])
+        with c, st.container(key="nvnext"):
+            st.page_link(pages[nxt], label=f"下一步：{nxt}", icon=":material/arrow_forward:")
 
 
 # ───────────────────────── 运行记录 ─────────────────────────

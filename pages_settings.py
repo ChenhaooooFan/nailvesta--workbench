@@ -7,8 +7,7 @@ import inv_rules as R
 import nv_core as C
 import nv_lark
 
-st.markdown("<div class='nv-crumb'>中台工作台 › <b>其它</b></div><div class='nv-title'><span class='t'>设置</span></div>", unsafe_allow_html=True)
-st.divider()
+C.simple_header("设置", "其它")
 
 # ───────────────────────── 我是谁 ─────────────────────────
 C.sec("我是谁")
@@ -64,14 +63,14 @@ for k in nv_lark.TABLE_KINDS:
     new[k] = c2.text_input(k, value=links.get(k, ""), key=f"lk_{k}", label_visibility="collapsed",
                            placeholder="https://xxx.larksuite.com/base/…?table=tbl…").strip()
     if new[k] and not nv_lark.parse_link(new[k]):
-        c2.caption("⚠️ 认不出这个链接，要带 ?table=tbl…")
+        c2.caption("认不出这个链接，要带 ?table=tbl…")
     if c3.button("测试读取", key=f"t_{k}", disabled=not (tok and new[k])):
         try:
             with st.spinner("读取中…"):
                 df = nv_lark.csv_to_df(nv_lark.export_csv(tok, new[k]))
             kind = R.identify_table(df) if df is not None else ""
             if kind == k:
-                st.success(f"{k}：读到 {len(df)} 行，列名对得上 ✅")
+                st.success(f"{k}：读到 {len(df)} 行，列名对得上")
                 C.put_table(k, df, "Lark", "Lark 实时读取")
             else:
                 st.error(f"{k}：读到了，但看起来不是这张表（程序认成「{kind or '认不出'}」）。检查链接是不是点错了数据表。")
