@@ -241,28 +241,30 @@ with pd.ExcelWriter(xls, engine="openpyxl") as w:
 
 with REPORT_SLOT:
     if not nvr.blocked:
-        C.kpis([(f"{n_sub:,}", "扣减（个 / 支 / 件）"),
-                (f"{n_add:,}", "加回"),
-                (f"{n_touch} / {len(known)}", "个商品有变化"),
-                (f"{len(neg)}", "个商品算完是负数", "bad" if len(neg) else "ok"),
-                (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
-        C.action_card(f"📤 把核算后库存粘回 Lark 的 B 链库存表（{_last + 1} 行）",
-                      "复制下面这一列，粘到「当前库存」列第一行，<b>顺序和 B 链库存表一致</b>。"
-                      + ("<br>已经自动交给 ② TK 后台库存上传，那一页会用它更新 B 链商品的 TikTok 库存。" if relay_ok else
-                         ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ②。" if T != la_today else "")))
-        b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
-        with b1:
-            C.copy_button(col_text, f"📋 复制核算后库存（{_last + 1} 行）", key="bc", primary=True)
-        b2.download_button("⬇️ 下载核算记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
-                           file_name=f"B链库存核算_{T:%m%d}.xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        _p = st.session_state.get("nv_pages", {})
-        if relay_ok and "② TK 后台库存上传" in _p:
-            b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon="➡️")
-        st.dataframe(view, hide_index=True, width="stretch", height=36 * (len(view) + 1) + 4)
-        with st.expander("复制不了时，从这里手动复制这一列"):
-            st.code(col_text, language="text")
-        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        nvr.verdict = "算好了，可以粘回 Lark 的 B 链库存表"
+        with nvr.card():
+            C.kpis([(f"{n_sub:,}", "扣减（个 / 支 / 件）"),
+                    (f"{n_add:,}", "加回"),
+                    (f"{n_touch} / {len(known)}", "个商品有变化"),
+                    (f"{len(neg)}", "个商品算完是负数", "bad" if len(neg) else "ok"),
+                    (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
+            C.action_card(f"把核算后库存粘回 Lark 的 B 链库存表（{_last + 1} 行）",
+                          "复制下面这一列，粘到「当前库存」列第一行，<b>顺序和 B 链库存表一致</b>。"
+                          + ("<br>已经自动交给 ② TK 后台库存上传，那一页会用它更新 B 链商品的 TikTok 库存。" if relay_ok else
+                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ②。" if T != la_today else "")))
+            b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
+            with b1:
+                C.copy_button(col_text, f"复制核算后库存（{_last + 1} 行）", key="bc", primary=True)
+            b2.download_button("下载核算记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
+                               file_name=f"B链库存核算_{T:%m%d}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            _p = st.session_state.get("nv_pages", {})
+            if relay_ok and "② TK 后台库存上传" in _p:
+                b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon=":material/arrow_forward:")
+            st.dataframe(view, hide_index=True, width="stretch", height=36 * (len(view) + 1) + 4)
+            with st.expander("复制不了时，从这里手动复制这一列"):
+                st.code(col_text, language="text")
+            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
     nvr.render()
 
 # ───────────────────────── 6. 明细 ─────────────────────────

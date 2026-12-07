@@ -1582,7 +1582,7 @@ def show_section(label: str, rows: list, key_prefix: str, date_prefix: str):
     st.subheader(f"{label} — 拣货单")
     st.dataframe(pick, width="stretch", hide_index=True)
     st.download_button(
-        f"⬇ 下载{label}拣货单 CSV",
+        f"下载{label}拣货单 CSV",
         to_csv_bytes(pick),
         pick_name,
         "text/csv",
@@ -1595,7 +1595,7 @@ def show_section(label: str, rows: list, key_prefix: str, date_prefix: str):
     st.caption(f"共 {len(packages)} 页 —— 同一个 Tracking No. 的所有款式合在同一页。")
     pdf_bytes = make_shipping_pdf(rows)
     st.download_button(
-        f"⬇ 下载{label}发货单 PDF",
+        f"下载{label}发货单 PDF",
         pdf_bytes,
         ship_name,
         "application/pdf",
@@ -1751,8 +1751,8 @@ def _warn_no_tracking(f):
 
 
 tab1, tab2 = st.tabs([
-    "1️⃣ 第一步：生成水单（发给打 Label 的人）",
-    "2️⃣ 第二步：生成拣货单 CSV + 发货单 PDF",
+    "第一步：生成水单（发给打 Label 的人）",
+    "第二步：生成拣货单 CSV + 发货单 PDF",
 ])
 
 # ============================================================
@@ -1783,7 +1783,7 @@ with tab1:
             sel_date_1 = st.selectbox(
                 "发货日期（洛杉矶时间，默认最晚）",
                 options=all_dates_1, index=0,
-                format_func=lambda x: f"{x} {'⬅️ 最新' if x == all_dates_1[0] else ''}",
+                format_func=lambda x: f"{x} {'（最新）' if x == all_dates_1[0] else ''}",
                 key="d1",
             )
             # 先去掉 Lark 子记录导出造成的整行重复，合并提示里的记录数才和 Lark 里看到的一致
@@ -1810,21 +1810,21 @@ with tab1:
             mc1.metric("当日总订单", len(orders_1))
             mc2.metric("深度达人单", len(kol_orders))
             mc3.metric("客户单", len(customer_orders))
-            mc4.metric("↩️ 退货达人", len(return_kol_orders))
-            mc5.metric("↩️ 退货客户", len(return_cust_orders))
+            mc4.metric("退货达人", len(return_kol_orders))
+            mc5.metric("退货客户", len(return_cust_orders))
 
             if len(orders_1) == 0:
                 rep1.render()
-                st.warning(f"⚠️ {sel_date_1} 没有可发货订单")
+                st.warning(f"{sel_date_1} 没有可发货订单")
             else:
-                with st.expander("📊 客诉类型分布", expanded=False):
+                with st.expander("客诉类型分布", expanded=False):
                     type_counts = orders_1["客诉类型"].fillna("(空)").value_counts()
                     st.dataframe(
                         type_counts.rename_axis("客诉类型").reset_index(name="单数"),
                         width="stretch", hide_index=True,
                     )
 
-                with st.expander("👀 订单预览", expanded=False):
+                with st.expander("订单预览", expanded=False):
                     preview_cols = ["Order ID", "客诉类型", RETURN_LABEL_COL,
                                     "Product Name", "款式",
                                     "Full SKU", SIZE_COL, "Size",
@@ -1870,7 +1870,7 @@ with tab1:
                 rep1.render()
                 if len(address_issues_all) > 0:
                     st.download_button(
-                        f"📥 下载地址问题报告（{len(address_issues_all)} 条）",
+                        f"下载地址问题报告（{len(address_issues_all)} 条）",
                         data=address_report_csv(address_issues_all),
                         file_name=f"{date_compact}地址问题报告.csv",
                         mime="text/csv",
@@ -1878,71 +1878,71 @@ with tab1:
                     )
 
                 st.divider()
-                st.markdown("### 📥 下载水单文件（正常发货 · BeeShip 模板）")
+                st.markdown("### 下载水单文件（正常发货 · BeeShip 模板）")
 
                 col_kol, col_other = st.columns(2)
 
                 with col_kol:
-                    st.markdown("#### 🌟 深度达人水单")
+                    st.markdown("### 深度达人水单")
                     if "kol" not in files_1:
                         st.info("今日无深度达人单")
                     else:
-                        shuidan_download(*files_1["kol"], f"🌟 下载深度达人水单（{len(kol_orders)} 单）",
+                        shuidan_download(*files_1["kol"], f"下载深度达人水单（{len(kol_orders)} 单）",
                                          f"{date_compact}深度达人水单.xlsx", "dl_kol")
-                        with st.expander(f"👀 客户单号对照（{len(kol_orders)} 单，程序生成）", expanded=False):
+                        with st.expander(f"客户单号对照（{len(kol_orders)} 单，程序生成）", expanded=False):
                             st.dataframe(kol_mapping_df(kol_orders, kol_info_1["numbers"]), width="stretch", hide_index=True)
 
                 with col_other:
-                    st.markdown("#### 📦 客户水单")
+                    st.markdown("### 客户水单")
                     if "cust" not in files_1:
                         st.info("今日无客户单")
                     else:
-                        shuidan_download(*files_1["cust"], f"📦 下载客户水单（{len(customer_orders)} 单）",
+                        shuidan_download(*files_1["cust"], f"下载客户水单（{len(customer_orders)} 单）",
                                          f"{date_compact}客人水单.xlsx", "dl_other")
 
                 # —— Return Label 单独区域 ——
                 st.divider()
-                st.markdown("### ↩️ Return Label 包裹（顾客/达人寄回）")
+                st.markdown("### Return Label 包裹（顾客/达人寄回）")
                 st.caption(
                     "**这些是额外生成的寄回包裹 label**：发件人 = 顾客/达人，收件人 = NailVesta。"
-                    "Return Label 打勾的订单仍然已经包含在上面的正常发货水单里；这里是额外再生成一张寄回 label ⚠️"
+                    "Return Label 打勾的订单仍然已经包含在上面的正常发货水单里；这里是额外再生成一张寄回 label"
                 )
 
                 if return_total == 0:
-                    st.info("今日无 Return Label 包裹 ✅")
+                    st.info("今日无 Return Label 包裹")
                 else:
                     col_ret_kol, col_ret_cust = st.columns(2)
 
                     with col_ret_kol:
-                        st.markdown("#### 🌟 退货 · 深度达人")
+                        st.markdown("### 退货 · 深度达人")
                         if "ret_kol" not in files_1:
                             st.info("今日无深度达人退货")
                         else:
-                            with st.expander(f"👀 查看 {len(return_kol_orders)} 单详情", expanded=False):
+                            with st.expander(f"查看 {len(return_kol_orders)} 单详情", expanded=False):
                                 ret_kol_cols = ["Order ID", "客诉类型", "款式", "Handle", "达人Name", "地址"]
                                 ret_kol_preview = return_kol_orders[
                                     [c for c in ret_kol_cols if c in return_kol_orders.columns]
                                 ]
                                 st.dataframe(ret_kol_preview, width="stretch", height=200)
-                            shuidan_download(*files_1["ret_kol"], f"↩️ 下载深度达人退货水单（{len(return_kol_orders)} 单）",
+                            shuidan_download(*files_1["ret_kol"], f"下载深度达人退货水单（{len(return_kol_orders)} 单）",
                                              f"{date_compact}Return_Label_深度达人水单.xlsx", "dl_return_kol")
 
                     with col_ret_cust:
-                        st.markdown("#### 📦 退货 · 客户")
+                        st.markdown("### 退货 · 客户")
                         if "ret_cust" not in files_1:
                             st.info("今日无客户退货")
                         else:
-                            with st.expander(f"👀 查看 {len(return_cust_orders)} 单详情", expanded=False):
+                            with st.expander(f"查看 {len(return_cust_orders)} 单详情", expanded=False):
                                 ret_cust_cols = ["Order ID", "客诉类型", "Product Name", "Shipping Info"]
                                 ret_cust_preview = return_cust_orders[
                                     [c for c in ret_cust_cols if c in return_cust_orders.columns]
                                 ]
                                 st.dataframe(ret_cust_preview, width="stretch", height=200)
-                            shuidan_download(*files_1["ret_cust"], f"↩️ 下载客户退货水单（{len(return_cust_orders)} 单）",
+                            shuidan_download(*files_1["ret_cust"], f"下载客户退货水单（{len(return_cust_orders)} 单）",
                                              f"{date_compact}Return_Label_客人水单.xlsx", "dl_return_cust")
 
                 st.caption(
-                    "💡 已强制邮编/电话/客户单号 为文本格式，Excel 打开不会丢失前导零或转成科学计数法。"
+                    "已强制邮编/电话/客户单号 为文本格式，Excel 打开不会丢失前导零或转成科学计数法。"
                     f"寄件人固定为 {SENDER_INFO['address1']}（{SENDER_INFO['zip']}），下单渠道固定为 {PACKAGE_DEFAULTS['channel']}。"
                 )
 
@@ -1951,7 +1951,7 @@ with tab1:
     # 12-04：以前这里出的是 USPS 官网批量导入格式（59 列英文表头），BeeShip 导不进去 → 改成和客人水单同一个 BeeShip 模板
     # ============================================================
     st.divider()
-    st.markdown("### 🌟 深达水单（BeeShip 模板）")
+    st.markdown("### 深达水单（BeeShip 模板）")
     st.caption(
         "上传 Lark 深达水单 CSV → 选日期 → 下载 BeeShip「[订单]-导入模板」格式的深达水单（xlsx）。"
         "客户单号由程序自动生成（18 位、6 开头、同一天同一段前缀、尾号从 01 起，文件里从大到小排）。"
@@ -1978,7 +1978,7 @@ with tab1:
             sel_date_kol = st.selectbox(
                 "深达发货日期（默认最晚）",
                 options=all_dates_kol, index=0,
-                format_func=lambda x: f"{x} {'⬅️ 最新' if x == all_dates_kol[0] else ''}",
+                format_func=lambda x: f"{x} {'（最新）' if x == all_dates_kol[0] else ''}",
                 key="d_kol",
             )
             orders_kol_all = filter_orders_for_date(df_kol, sel_date_kol)
@@ -1997,7 +1997,7 @@ with tab1:
 
             if len(orders_kol) == 0:
                 rep_k.render()
-                st.warning(f"⚠️ {sel_date_kol} 没有深达订单")
+                st.warning(f"{sel_date_kol} 没有深达订单")
             else:
                 kol_issues = build_address_issue_report(orders_kol, label_kind="深达")
                 address_issues_to_report(rep_k, kol_issues)
@@ -2010,7 +2010,7 @@ with tab1:
                 rep_k.render()
 
                 date_compact_kol = sel_date_kol.replace("/", "")
-                shuidan_download(kol_xlsx, kol_ok, f"🌟 下载深达水单（{len(orders_kol)} 单，BeeShip 模板）",
+                shuidan_download(kol_xlsx, kol_ok, f"下载深达水单（{len(orders_kol)} 单，BeeShip 模板）",
                                  f"{date_compact_kol}深度达人水单.xlsx", "dl_kol_beeship")
                 st.markdown("**客户单号对照**（程序生成，和下载的文件同一个顺序）")
                 st.dataframe(kol_mapping_df(orders_kol, kol_info["numbers"]), width="stretch", hide_index=True)
@@ -2042,12 +2042,12 @@ with tab2:
 
     no_loc_choice = st.radio(
         "无固定库位商品（Organizer Binder / Toolkits / Storage Box 等杂项）如何处理？",
-        ["✅ 添加 —— 正常计入拣货单/发货单，库位标注为「无固定库位·人工核对」",
-         "🚫 不添加 —— 从拣货单/发货单中剔除，但会列出清单提醒人工核对"],
+        ["添加 —— 正常计入拣货单/发货单，库位标注为「无固定库位·人工核对」",
+         "不添加 —— 从拣货单/发货单中剔除，但会列出清单提醒人工核对"],
         index=0,
         key="no_loc_choice",
     )
-    include_no_location = no_loc_choice.startswith("✅")
+    include_no_location = no_loc_choice.startswith("添加")
 
     dedup_rows = st.checkbox(
         "自动去掉整行完全重复的记录（Lark 子记录导出 CSV 时会被导两遍）",

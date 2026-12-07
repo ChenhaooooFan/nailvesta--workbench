@@ -262,7 +262,7 @@ def make_excel(summary, detail, checklist) -> bytes:
 
 # ───────────────────────── 页面 ─────────────────────────
 
-_c1, _c2 = st.columns(2)
+_c1 = _c2 = st.container()   # 12-06：不分列了
 with _c1:
     slip_file = C.file_input("独立站 Slip", "独立站 Packing Slip PDF", key="sp_slip", types=["pdf"])
 with _c2:
@@ -277,7 +277,7 @@ try:
     sku_map, name_map, cat_dups = build_catalog(read_table(catalog_file))
     details, pages = parse_slip(slip_file.getvalue())
 except Exception as e:
-    st.error(f"❌ {e}")
+    st.error(f"{e}")
     st.stop()
 
 rep = Report("独立站拣货单")
@@ -384,13 +384,13 @@ c3.metric("款式行数", len(summary))
 
 checklist = rep.checklist_df()
 d1, d2 = st.columns(2)
-d1.download_button("⬇️ 下载 Excel 拣货单", make_excel(summary, enriched, checklist),
+d1.download_button("下载 Excel 拣货单", make_excel(summary, enriched, checklist),
                    file_name="独立站检货单.xlsx",
                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-d2.download_button("⬇️ 下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
+d2.download_button("下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
                    file_name="独立站检货单.csv", mime="text/csv")
 
-st.subheader("📋 拣货单（按库位顺序）")
+st.subheader("拣货单（按库位顺序）")
 st.dataframe(summary, width="stretch", hide_index=True)
 with st.expander("查看订单明细 / 每件是怎么匹配的"):
     st.dataframe(enriched, width="stretch", hide_index=True)

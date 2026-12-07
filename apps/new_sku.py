@@ -251,7 +251,7 @@ def build_sku_data_py(sku_names, new_skus, sizeless, b_chain) -> str:
 # ---- 访问密码（若在 Secrets 里设了 APP_PASSWORD 就启用） ----
 _pw = get_secret("APP_PASSWORD")
 if _pw:
-    entered = st.text_input("🔒 访问密码", type="password")
+    entered = st.text_input("访问密码", type="password")
     if entered != _pw:
         if entered:
             st.error("密码错误")
@@ -260,13 +260,13 @@ if _pw:
 
 TOKEN = get_secret("GITHUB_TOKEN")
 
-with st.expander("📖 怎么用 / 如何配置自动提交", expanded=not TOKEN):
+with st.expander("怎么用 / 如何配置自动提交", expanded=not TOKEN):
     st.markdown(
         f"""
 **日常使用（配置好之后）**
 1. 上传**新款明细 CSV**（含 `SKU`、`款式英文名称` 两列）。
 2. 看**本次改动**表确认无误。
-3. 点 **🚀 确认更新并提交到 GitHub** → 完成，拣货程序会在一两分钟内自动更新。
+3. 点 **确认更新并提交到 GitHub** → 完成，拣货程序会在一两分钟内自动更新。
 
 **一次性配置自动提交**（在 Streamlit：Manage app ▸ Settings ▸ Secrets 里粘贴）
 ```
@@ -279,14 +279,14 @@ APP_PASSWORD = "你自己设的密码"
     )
 
 if TOKEN:
-    st.success("🔑 已检测到 GITHUB_TOKEN，可直接提交回 GitHub。")
+    st.success("已检测到 GITHUB_TOKEN，可直接提交回 GitHub。")
 else:
-    st.warning("⚠️ 未配置 GITHUB_TOKEN：自动提交不可用，只能下载文件手动上传。配置方法见上方说明。")
+    st.warning("未配置 GITHUB_TOKEN：自动提交不可用，只能下载文件手动上传。配置方法见上方说明。")
 
 # ---- 上传新款 CSV ----
 new_csv = C.file_input("新款明细", "新款明细 CSV（含 SKU、款式英文名称）", key="ns_csv", types=["csv"])
 
-st.subheader("2️⃣ 选项")
+st.subheader("选项")
 new_mode = st.radio(
     "NEW_SKUS（粉色新款）处理方式",
     ["替换：只把这批当作粉色新款（推荐）", "累加：保留旧的 NEW_SKUS 再加这批"],
@@ -304,14 +304,14 @@ if not new_csv:
 try:
     current_code, current_sha = gh_get_file(TOKEN)
 except Exception as e:  # noqa: BLE001
-    st.error(f"❌ 读取 GitHub 上的 sku_data.py 失败：{e}")
+    st.error(f"读取 GitHub 上的 sku_data.py 失败：{e}")
     st.stop()
 
 try:
     new_df = parse_new_csv(new_csv)
     sku_names, old_new_skus, sizeless, b_chain = parse_sku_data(current_code)
 except Exception as e:  # noqa: BLE001
-    st.error(f"❌ {e}")
+    st.error(f"{e}")
     st.stop()
 
 if new_df.empty:
@@ -393,22 +393,22 @@ c2.metric("🆕 新增", n_add)
 c3.metric("已存在", n_exist)
 c4.metric("名称冲突/更新", n_conflict)
 
-st.subheader("📋 本次改动")
+st.subheader("本次改动")
 st.dataframe(change_df, width="stretch", hide_index=True)
 
 # ---- 提交 / 下载 ----
-st.subheader("3️⃣ 更新")
+st.subheader("更新")
 col_a, col_b = st.columns([2, 1])
 
 with col_a:
     disabled = (TOKEN is None) or no_change
-    if st.button("🚀 确认更新并提交到 GitHub", type="primary", disabled=disabled,
+    if st.button("确认更新并提交到 GitHub", type="primary", disabled=disabled,
                  width="stretch"):
         try:
             msg = f"自动更新 sku_data.py：新增 {n_add} 款新品（{', '.join(batch_skus)}）"
             url = gh_put_file(TOKEN, new_code, current_sha, msg)
-            st.success("🎉 已提交到 GitHub！拣货程序会在一两分钟内自动重部署。")
-            st.markdown(f"👉 [查看这次提交]({url})")
+            st.success("已提交到 GitHub！拣货程序会在一两分钟内自动重部署。")
+            st.markdown(f"[查看这次提交]({url})")
             st.balloons()
         except requests.HTTPError as e:
             code = e.response.status_code if e.response is not None else ""
@@ -424,9 +424,9 @@ with col_a:
         st.caption("（未配置 GITHUB_TOKEN，按钮不可用——请先在 Secrets 里配置，或用右侧下载手动上传）")
 
 with col_b:
-    st.download_button("📥 下载 sku_data.py（备用）", data=new_code.encode("utf-8"),
+    st.download_button("下载 sku_data.py（备用）", data=new_code.encode("utf-8"),
                        file_name="sku_data.py", mime="text/x-python",
                        width="stretch")
 
-with st.expander("👀 预览生成的 sku_data.py"):
+with st.expander("预览生成的 sku_data.py"):
     st.code(new_code, language="python", height=360)

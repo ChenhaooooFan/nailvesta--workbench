@@ -159,7 +159,7 @@ def short_id(oid: str) -> str:
     return "…" + oid[-6:] if len(oid) > 6 else oid
 
 
-col1, col2 = st.columns(2)
+col1 = col2 = st.container()   # 12-06：不分列了
 with col1:
     pdf_file = C.file_input("TikTok Slip", "TikTok Packing Slip PDF", key="b4_pdf", types=["pdf"])
 with col2:
@@ -454,18 +454,18 @@ if n_dedup:
 nvr.render()
 
 c1, c2 = st.columns(2)
-c1.download_button("⬇️ 下载标注后的 PDF", data=output.getvalue(),
+c1.download_button("下载标注后的 PDF", data=output.getvalue(),
                    file_name="packing_slip_annotated.pdf", mime="application/pdf", type="primary")
-c2.download_button("⬇️ 下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
+c2.download_button("下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
                    file_name="B4_核对清单.csv", mime="text/csv")
 
-st.subheader(f"✅ 程序已标注（喷黄）：{n_ok} 条")
+st.subheader(f"程序已标注（喷黄）：{n_ok} 条")
 st.dataframe(_rows("✅"), hide_index=True, width="stretch")
 
 # ── Page Previews ────────────────────────────────────────────────────────────
 if page_items:
     st.markdown("---")
-    st.subheader(f"📄 已贴标签的页面预览（共 {len(page_items)} 页）")
+    st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
     doc2 = fitz.open(stream=output.getvalue(), filetype="pdf")
     for page_idx in sorted(page_items):
         items = page_items[page_idx]

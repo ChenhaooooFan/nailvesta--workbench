@@ -28,7 +28,7 @@ import tk_link_check as LC
 import nv_lark
 from nv_report import Report
 
-_c1, _c2, _c3 = st.columns(3)
+_c1 = _c2 = _c3 = st.container()   # 12-06：不分列了
 with _c1:
     inventory_file = C.file_input(["核算后库存", "库存表"], "美甲库存（优先用 ① 算好的）", key="tks_inv", types=["csv"])
 with _c2:
@@ -447,12 +447,15 @@ def main():
             "一款里缺尺码": "故意下掉的不用管；不是的话去后台把缺的码补上。",
             "Seller SKU 里有看不见的字符或空格": "去 TikTok 后台把这个 Seller SKU 删掉、重新手打一遍（不要复制粘贴）。",
         }
+        # 清单里显示成哪种气泡：会扣错库存 / 顾客看到错名字的 → 一定要改；不影响卖货的 → 不急；其它 → 先确认
+        _lvl = {"SKU 可能填错了（名字是库存表里另一款）": "bad", "尺码和 SKU 对不上": "bad", "单链标题和款名对不上": "bad",
+                "同一个链接里 Seller SKU 重复": "bad", "Seller SKU 里有看不见的字符或空格": "idle", "一款里缺尺码": "idle"}
         for prob, g in link_df.groupby("问题", sort=False):
             n_link = g["Product ID"].nunique()
             eg = g.iloc[0]
             nvr.check(f"链接核对：{prob}（{len(g)} 处，涉及 {n_link} 个链接）",
                       f"例如「{eg['链接']}」{eg['款 / SKU']}：后台写的是「{eg['后台写的']}」，库存表里是「{eg['库存表里是']}」。{eg['说明']}。",
-                      detail=g[_show].reset_index(drop=True), fix=_fix.get(prob, ""))
+                      detail=g[_show].reset_index(drop=True), fix=_fix.get(prob, ""), level=_lvl.get(prob, "warn"))
         if link_df.empty:
             nvr.done("链接核对通过", f"{ls['links']} 个链接、{ls['styles_checked']} 处款名、{ls['single_checked']} 个单链标题都和库存表一致")
         else:
@@ -603,35 +606,37 @@ if tiktok_file and inventory_file:
 
     with REPORT_SLOT:
         if out is not None and not nvr.blocked:
-            s = out["stats"]
-            C.kpis([(f"{s['rows']:,}", "模板里的行"),
-                    (f"{s['filled']:,}", "按库存表更新"),
-                    (f"{s['diff']:,}", "这次库存有变化", "warn" if s["diff"] else ""),
-                    (f"{s['zero']:,}", "个 SKU 会变成 0（售罄）", "bad" if s["zero"] else ""),
-                    (f"{s['link_bad']}", "个链接名字 / SKU 有问题", "bad" if s["link_bad"] else "ok"),
-                    (f"{len(nvr.checks)}", "项要人工核对", "warn" if nvr.checks else "ok")])
+            nvr.verdict = "算好了，可以上传到 TikTok"
+            with nvr.card():
+                s = out["stats"]
+                C.kpis([(f"{s['rows']:,}", "模板里的行"),
+                        (f"{s['filled']:,}", "按库存表更新"),
+                        (f"{s['diff']:,}", "这次库存有变化", "warn" if s["diff"] else ""),
+                        (f"{s['zero']:,}", "个 SKU 会变成 0（售罄）", "bad" if s["zero"] else ""),
+                        (f"{s['link_bad']}", "个链接名字 / SKU 有问题", "bad" if s["link_bad"] else "ok"),
+                        (f"{len(nvr.checks)}", "项要人工核对", "warn" if nvr.checks else "ok")])
 
-            # ── 主操作：把结果放回 TikTok 模板 ──
-            C.action_card("📤 把库存放回 TikTok 模板",
-                          f"推荐 <b>直接下载已填好的模板</b>，上传到 TikTok 批量编辑即可。"
-                          f"<br>或者复制库存列，粘到模板 <code>{out['col']}{out['from']}</code> 格子"
-                          f"（{out['col']} 列 {html.escape(out['header'])}，第 {out['from']} ~ {out['to']} 行）。")
-            b1, b2, b3 = st.columns([1.3, 1.2, 1], vertical_alignment="center")
-            with b1:
-                if out["xlsx"]:
-                    st.download_button("⬇️ 下载已填好的 TikTok 模板", out["xlsx"], type="primary", width="stretch", on_click="ignore",
-                                       file_name=f"TikTok_库存已填_{C.now_la():%m%d_%H%M}.xlsx",
-                                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                else:
-                    st.button("⬇️ 已填好的模板（这份模板生成不了，请用复制）", disabled=True, width="stretch")
-            with b2:
-                C.copy_button(out["text"], f"📋 复制库存列（{s['rows']:,} 行）")
-            with b3:
-                st.download_button("库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
-                                   file_name="quantity_column.csv", mime="text/csv", width="stretch", on_click="ignore")
-            with st.expander(f"查看这一列（{s['rows']:,} 行，复制不了时用右上角图标手动复制）"):
-                st.code(out["text"], language="text", height=280)
-            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+                # ── 主操作：把结果放回 TikTok 模板 ──
+                C.action_card("把库存放回 TikTok 模板",
+                              f"推荐 <b>直接下载已填好的模板</b>，上传到 TikTok 批量编辑即可。"
+                              f"<br>或者复制库存列，粘到模板 <code>{out['col']}{out['from']}</code> 格子"
+                              f"（{out['col']} 列 {html.escape(out['header'])}，第 {out['from']} ~ {out['to']} 行）。")
+                b1, b2, b3 = st.columns([1.3, 1.2, 1], vertical_alignment="center")
+                with b1:
+                    if out["xlsx"]:
+                        st.download_button("下载已填好的 TikTok 模板", out["xlsx"], type="primary", width="stretch", on_click="ignore",
+                                           file_name=f"TikTok_库存已填_{C.now_la():%m%d_%H%M}.xlsx",
+                                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    else:
+                        st.button("已填好的模板（这份模板生成不了，请用复制）", disabled=True, width="stretch")
+                with b2:
+                    C.copy_button(out["text"], f"复制库存列（{s['rows']:,} 行）")
+                with b3:
+                    st.download_button("库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
+                                       file_name="quantity_column.csv", mime="text/csv", width="stretch", on_click="ignore")
+                with st.expander(f"查看这一列（{s['rows']:,} 行，复制不了时用右上角图标手动复制）"):
+                    st.code(out["text"], language="text", height=280)
+                st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
 
         nvr.render()
 
@@ -648,7 +653,7 @@ if tiktok_file and inventory_file:
                 else:
                     st.caption("「Excel 行」是 TikTok 模板里的行号；在后台搜 Product ID 可以直接找到这个链接。")
                     st.dataframe(_ldf, hide_index=True, width="stretch", height=min(420, 36 * (len(_ldf) + 1) + 4))
-                    st.download_button("⬇️ 下载链接核对清单（发给改后台的同事）", _ldf.to_csv(index=False).encode("utf-8-sig"),
+                    st.download_button("下载链接核对清单（发给改后台的同事）", _ldf.to_csv(index=False).encode("utf-8-sig"),
                                        file_name=f"TikTok链接核对_{C.now_la():%m%d}.csv", mime="text/csv", on_click="ignore")
             with t1:
                 st.dataframe(s["diff_df"], hide_index=True, width="stretch", height=320)

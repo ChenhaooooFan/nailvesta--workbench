@@ -505,7 +505,7 @@ with st.expander("匹配和写入规则", expanded=False):
         """
     )
 
-col1, col2 = st.columns(2)
+col1 = col2 = st.container()   # 12-06：不分列了
 with col1:
     real_file = C.file_input(["核算后库存", "库存表"], "库存（优先用 ① 算好的）", key="real_inventory_file", types=["csv"])
 with col2:
@@ -532,7 +532,7 @@ if real_file and shopify_file:
                 _r.render()
             st.stop()
 
-        with st.expander("⚙️ 高级设置（程序已经自动选好，一般不用动）", expanded=False):
+        with st.expander("高级设置（程序已经自动选好，一般不用动）", expanded=False):
             st.markdown("<div class='nv-sec'>文件预览</div>", unsafe_allow_html=True)
             _pv1, _pv2 = st.tabs(["库存表", "Shopify 文件"])
             _pv1.dataframe(real_df.head(20), width="stretch")
@@ -659,24 +659,26 @@ if real_file and shopify_file:
         date_str = st.session_state.get("siu_time", C.now_la().strftime("%Y%m%d_%H%M"))
         with REPORT_SLOT:
             if not nvr.blocked:
-                C.kpis([(f"{summary['updated_rows']:,}", "行会更新"),
-                        (f"{summary['updated_unique_skus']:,}", "个 SKU"),
-                        (f"{summary['exception_rows']:,}", "行异常", "warn" if summary["exception_rows"] else "ok"),
-                        (f"{summary['duplicate_shopify_skus']:,}", "个 Shopify 重复 SKU",
-                         "warn" if summary["duplicate_shopify_skus"] else ""),
-                        (f"{summary['shopify_skus_not_found_in_real_inventory']:,}", "个 Shopify 有、库存表没有")])
-                C.action_card("📤 上传到 Shopify",
-                              f"下载导入文件 → Shopify 后台 <b>Products → Inventory → Import</b> 上传。"
-                              f"写入的是 <code>{html.escape(', '.join(target_update_cols))}</code>，"
-                              f"Location：<code>{html.escape(str(target_location))}</code>。")
-                d1, d2, _ = st.columns([1.3, 1, 1])
-                d1.download_button("⬇️ 下载 Shopify 导入 CSV", dataframe_to_csv_bytes(output_df), type="primary",
-                                   width="stretch", on_click="ignore",
-                                   file_name=f"shopify_inventory_import_{date_str}.csv", mime="text/csv")
-                d2.download_button("异常报告 CSV", dataframe_to_csv_bytes(exceptions_df), width="stretch",
-                                   on_click="ignore",
-                                   file_name=f"shopify_inventory_exception_report_{date_str}.csv", mime="text/csv")
-                st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+                nvr.verdict = "算好了，可以上传到 Shopify"
+                with nvr.card():
+                    C.kpis([(f"{summary['updated_rows']:,}", "行会更新"),
+                            (f"{summary['updated_unique_skus']:,}", "个 SKU"),
+                            (f"{summary['exception_rows']:,}", "行异常", "warn" if summary["exception_rows"] else "ok"),
+                            (f"{summary['duplicate_shopify_skus']:,}", "个 Shopify 重复 SKU",
+                             "warn" if summary["duplicate_shopify_skus"] else ""),
+                            (f"{summary['shopify_skus_not_found_in_real_inventory']:,}", "个 Shopify 有、库存表没有")])
+                    C.action_card("上传到 Shopify",
+                                  f"下载导入文件 → Shopify 后台 <b>Products → Inventory → Import</b> 上传。"
+                                  f"写入的是 <code>{html.escape(', '.join(target_update_cols))}</code>，"
+                                  f"Location：<code>{html.escape(str(target_location))}</code>。")
+                    d1, d2, _ = st.columns([1.3, 1, 1])
+                    d1.download_button("下载 Shopify 导入 CSV", dataframe_to_csv_bytes(output_df), type="primary",
+                                       width="stretch", on_click="ignore",
+                                       file_name=f"shopify_inventory_import_{date_str}.csv", mime="text/csv")
+                    d2.download_button("异常报告 CSV", dataframe_to_csv_bytes(exceptions_df), width="stretch",
+                                       on_click="ignore",
+                                       file_name=f"shopify_inventory_exception_report_{date_str}.csv", mime="text/csv")
+                    st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
             nvr.render()
 
         t1, t2 = st.tabs([f"导入文件预览（{len(output_df)} 行）", f"异常明细（{len(exceptions_df)} 行，英文原版）"])

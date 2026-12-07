@@ -39,7 +39,7 @@ with c2:
 # ───────────────────────── 2. 文件 ─────────────────────────
 if C.lark_token():
     lc1, lc2 = st.columns([1, 3], vertical_alignment="center")
-    if lc1.button("🔄 从 Lark 读取全部表", type="primary"):
+    if lc1.button("从 Lark 读取全部表", type="primary"):
         with st.spinner("正在从 Lark 读表…"):
             _errs = C.fetch_all_from_lark()
         for _k, _m in _errs.items():
@@ -221,26 +221,28 @@ _n_chg = int((net != 0).sum())
 
 with REPORT_SLOT:
     if not nvr.blocked:
-        C.kpis([(f"{n_sub:,}", "件扣减"),
-                (f"{n_add:,}", "件加回"),
-                (f"{_n_chg:,}", "个 SKU 有变化"),
-                (f"{_n_neg}", "个 SKU 算完是负数", "bad" if _n_neg else "ok"),
-                (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
-        C.action_card(f"📤 把核算后库存粘回 Lark（{len(inv_out)} 行）",
-                      "复制下面这一列，粘到 Lark 库存表的「当前库存」列第一行，<b>顺序和库存表一致</b>。"
-                      + ("<br>已经自动交给 ② TK 后台库存上传、③ 独立站库存上传，那两页直接用，不用再导出库存表。"
-                         if relay_ok else
-                         ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ② ③。" if T != la_today else "")))
-        b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
-        with b1:
-            C.copy_button(_col_text, f"📋 复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)
-        _xlsx_slot = b2.empty()
-        _p = st.session_state.get("nv_pages", {})
-        if relay_ok and "② TK 后台库存上传" in _p:
-            b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon="➡️")
-        with st.expander(f"查看这一列（{len(inv_out)} 行，复制不了时用右上角图标手动复制）"):
-            st.code(_col_text, language="text", height=280)
-        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        nvr.verdict = "算好了，可以粘回 Lark 库存表"
+        with nvr.card():
+            C.kpis([(f"{n_sub:,}", "件扣减"),
+                    (f"{n_add:,}", "件加回"),
+                    (f"{_n_chg:,}", "个 SKU 有变化"),
+                    (f"{_n_neg}", "个 SKU 算完是负数", "bad" if _n_neg else "ok"),
+                    (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
+            C.action_card(f"把核算后库存粘回 Lark（{len(inv_out)} 行）",
+                          "复制下面这一列，粘到 Lark 库存表的「当前库存」列第一行，<b>顺序和库存表一致</b>。"
+                          + ("<br>已经自动交给 ② TK 后台库存上传、③ 独立站库存上传，那两页直接用，不用再导出库存表。"
+                             if relay_ok else
+                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ② ③。" if T != la_today else "")))
+            b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
+            with b1:
+                C.copy_button(_col_text, f"复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)
+            _xlsx_slot = b2.empty()
+            _p = st.session_state.get("nv_pages", {})
+            if relay_ok and "② TK 后台库存上传" in _p:
+                b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon=":material/arrow_forward:")
+            with st.expander(f"查看这一列（{len(inv_out)} 行，复制不了时用右上角图标手动复制）"):
+                st.code(_col_text, language="text", height=280)
+            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
     nvr.render()
 
 # ───────────────────────── 6. 页面 ─────────────────────────
@@ -284,5 +286,5 @@ with pd.ExcelWriter(out, engine="openpyxl") as w:
 _dl = dict(file_name=f"库存核算_{T:%m%d}.xlsx", on_click="ignore",
            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 if not nvr.blocked:
-    _xlsx_slot.download_button("⬇️ 下载核算记录 Excel", out.getvalue(), width="stretch", **_dl)
-st.download_button("⬇️ 下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(), key="inv_xlsx_bottom", **_dl)
+    _xlsx_slot.download_button("下载核算记录 Excel", out.getvalue(), width="stretch", **_dl)
+st.download_button("下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(), key="inv_xlsx_bottom", **_dl)
