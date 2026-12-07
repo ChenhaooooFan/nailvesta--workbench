@@ -79,10 +79,32 @@ def table_links() -> dict:
             out.update(json.load(f))
     except Exception:  # noqa: BLE001
         pass
+    out.update(_saved_links())          # 设置页保存过的（存在 Lark 数据存档里，重启不丢）
     return {k: v for k, v in out.items() if v}
 
 
+_links_cache = {}
+
+
+def _saved_links() -> dict:
+    """设置页保存的表格链接：程序启动后第一次用时从 Lark 数据存档读一次。"""
+    if "v" not in _links_cache:
+        try:
+            import nv_store
+            _links_cache["v"] = dict(nv_store.load_settings().get("lark_tables") or {}) if nv_store.enabled() else {}
+        except Exception:  # noqa: BLE001
+            _links_cache["v"] = {}
+    return _links_cache["v"]
+
+
 def save_table_links(links: dict):
+    links = {k: v for k, v in links.items() if v}
+    _links_cache["v"] = links
+    try:
+        import nv_store
+        nv_store.save_setting("lark_tables", links)
+    except Exception:  # noqa: BLE001
+        pass
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(TABLES_FILE, "w", encoding="utf-8") as f:
         json.dump({k: v for k, v in links.items() if v}, f, ensure_ascii=False, indent=1)

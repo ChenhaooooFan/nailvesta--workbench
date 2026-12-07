@@ -6,6 +6,7 @@ import streamlit as st
 import inv_rules as R
 import nv_core as C
 import nv_lark
+import nv_store
 
 C.simple_header("设置", "其它")
 
@@ -46,10 +47,13 @@ checks = [
     ("Lark 应用密钥（LARK_APP_SECRET）", _has("LARK_APP_SECRET"), "Lark 登录要用"),
     ("登录回跳地址（LARK_REDIRECT_URI）", _has("LARK_REDIRECT_URI"), "要和 Lark 开放平台填的一字不差"),
     ("GitHub Token（GITHUB_TOKEN）", _has("GITHUB_TOKEN"), "新款更新器一键提交要用；不配只能手动上传"),
-    ("运行记录能存盘", _writable(), "存不了的话运行记录只在页面打开期间有"),
 ]
+_st_ok, _st_msg = nv_store.check()
+checks.append(("数据存档（Lark）", _st_ok, _st_msg))
 for name, ok, why in checks:
-    st.markdown(f"{'✅' if ok else '⬜'} **{name}**　<span style='opacity:.6'>{why}</span>", unsafe_allow_html=True)
+    st.markdown(f"<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg {'ok' if ok else 'idle'}'>"
+                f"{'已配好' if ok else '没配'}</span><span class='t'>{C.esc(name)}<br>"
+                f"<span class='nv-s' style='font-weight:400'>{C.esc(why)}</span></span></div></div>", unsafe_allow_html=True)
 
 # ───────────────────────── 表格链接 ─────────────────────────
 C.sec("Lark 表格链接")

@@ -1,4 +1,4 @@
-# 运行记录：全员共享，存在服务器上（重启 / 重新部署会清空；接 Lark 后可以写进 Lark 表长期保存）
+# 运行记录：全员共享；另存在 Lark「NailVesta 中台工作台 · 数据存档」，重启 / 重新部署不会丢
 from datetime import timedelta
 
 import streamlit as st
@@ -19,5 +19,16 @@ if pick:
 if not entries:
     st.info("这天还没有运行记录。")
 else:
-    st.dataframe(C.runlog_df(entries), hide_index=True, width="stretch")
-st.caption("记录存在工作台服务器上：Streamlit 重启或重新部署后会清空。")
+    # 12-07：和其它页一样的清单（气泡 + 标题 + 小字），不再用 emoji 表格
+    _b = {"ok": ("ok", "正常"), "bad": ("bad", "不能用")}
+    rows = []
+    for e in reversed(entries):
+        lv, name = _b.get(e["status"], ("warn", f"{e.get('n_check') or ''} 项".strip()))
+        sub = e["who"] + ("　" + "；".join(e["titles"][:3]) if e.get("titles") else "")
+        rows.append(f"<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg {lv}'>{C.esc(name)}</span>"
+                    f"<span class='t'>{e['ts'][11:16]}　{C.esc(e['tool'])}<br>"
+                    f"<span class='nv-s' style='font-weight:400'>{C.esc(sub)}</span></span></div></div>")
+    st.markdown("<div class='nv-lst'>" + "".join(rows) + "</div>", unsafe_allow_html=True)
+    st.download_button("下载这天的运行记录 CSV", C.runlog_df(entries).to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"运行记录_{day}.csv", mime="text/csv", type="tertiary", on_click="ignore")
+st.caption("运行记录同时存在 Lark「NailVesta 中台工作台 · 数据存档」里，重启或重新部署不会丢。")

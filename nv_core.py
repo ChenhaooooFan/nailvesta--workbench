@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 import nv_lark
+import nv_store
 
 LA = ZoneInfo("America/Los_Angeles")
 RUNLOG_FILE = os.path.join(nv_lark.DATA_DIR, "runlog.jsonl")
@@ -124,7 +125,7 @@ header[data-testid="stHeader"] {background:transparent; height:2.6rem;}
   -webkit-font-smoothing:antialiased; vertical-align:middle;}
 .nv-s {font-size:12.5px; color:var(--nv-muted);}
 /* Streamlit 给每段 markdown 留了 -16px 的下边距（配合 <p>），自己拼的块不需要 */
-[data-testid="stMarkdownContainer"]:has(> :is(.nv-res,.nv-top,.nv-sub,.nv-h1,.nv-lst,.nv-lr,.nv-h2,.nv-sec,.nv-grp,.nv-sbar,.nv-sdiv,.nv-me,
+[data-testid="stMarkdownContainer"]:has(> :is(.nv-res,.nv-top,.nv-sub,.nv-h1,.nv-ver,.nv-lst,.nv-lr,.nv-h2,.nv-sec,.nv-grp,.nv-sbar,.nv-sdiv,.nv-me,
   .nv-lark2,.nv-pn,.nv-ph,.nv-prow,.nv-kline,.nv-action,style):last-child) {margin-bottom:0;}
 .nv-r {position:absolute; opacity:0; pointer-events:none; width:0; height:0;}
 
@@ -242,7 +243,9 @@ body:has(#nvc-f):not(:has(#nvc-f:checked)):has(#nvc-t:checked) [data-testid="stM
 section[data-testid="stSidebar"] {border-right:0;}
 [data-testid="stSidebarUserContent"] {padding-top:.4rem;}
 [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {gap:2px;}
-[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {display:flex; align-items:flex-start; gap:11px; padding:7px 10px; border-radius:9px; margin:0;
+/* Streamlit 默认给侧栏链接上下各 -6px 外边距，高亮框会压到上下两行 → 清掉 */
+[data-testid="stSidebar"] [class*="st-key-nvnav_"] [data-testid="stElementContainer"] {margin:0 !important;}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {display:flex; align-items:flex-start; gap:11px; padding:5px 10px; border-radius:8px; margin:0;
   color:var(--nv-sink); background:none;}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {background:var(--nv-shover);}
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p {font-size:13.5px; line-height:1.35; color:inherit; white-space:normal;}
@@ -256,6 +259,7 @@ section[data-testid="stSidebar"] {border-right:0;}
   color:var(--nv-smuted); font-weight:700;}
 .nv-grp span {font-weight:500; letter-spacing:0; font-size:11.5px;}
 .nv-sdiv {border-top:1px solid var(--nv-sline); margin:12px 0 8px 0;}
+.nv-ver {font-size:11px; color:var(--nv-smuted); opacity:.75; margin:14px 2px 0 2px;}
 .nv-me {display:flex; align-items:center; gap:10px; font-size:13px; color:var(--nv-sink);}
 .nv-me i {width:28px; height:28px; border-radius:50%; background:var(--nv-son); color:#fff; display:grid; place-items:center; font-style:normal; font-weight:700; font-size:12px; flex:none;}
 .nv-me small {display:block; font-size:11.5px; color:var(--nv-smuted);}
@@ -393,7 +397,9 @@ def lark_token():
 
 
 # ───────────────────────── 共享存储 ─────────────────────────
-@st.cache_resource
+# 12-07：服务器重启会清空本地文件，所以运行记录 / 对账数 / 今日文件 / 设置都另存一份到 Lark（nv_store），
+# 程序重启后第一次打开时从 Lark 读回来。Lark 连不上时退回读本地（和以前一样）。
+@st.cache_resource(show_spinner="正在从 Lark 读回今天的文件和运行记录…")
 def _store():
     log = []
     try:
@@ -406,7 +412,34 @@ def _store():
             mets = json.load(f)
     except Exception:  # noqa: BLE001
         mets = {}
-    return {"runlog": log[-3000:], "files": {}, "metrics": mets}
+    files = {}
+    if nv_store.enabled():
+        try:
+            lark_log = nv_store.load_runlog()
+            if len(lark_log) >= len(log):
+                log = lark_log
+        except Exception as e:  # noqa: BLE001
+            nv_store._mark(False, str(e)[:300])
+        try:
+            days = [(now_la() - pd.Timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)]
+            for d, v in nv_store.load_metrics(days).items():
+                for tool, m in v.items():
+                    mets.setdefault(d, {}).setdefault(tool, {}).update(m)
+        except Exception as e:  # noqa: BLE001
+            nv_store._mark(False, str(e)[:300])
+        try:
+            for e in nv_store.load_files(now_la().strftime("%Y-%m-%d")):
+                if e["kind"] in LARK_TABLE_KINDS:
+                    e["df"] = _csv_df(e["raw"])
+                e["at"] = e["at"].astimezone(LA)
+                lst = files.setdefault(e["kind"], [])
+                if all(x["md5"] != e["md5"] for x in lst):
+                    lst.append(e)
+            for k in files:
+                files[k] = files[k][-20:]
+        except Exception as e:  # noqa: BLE001
+            nv_store._mark(False, str(e)[:300])
+    return {"runlog": log[-3000:], "files": files, "metrics": mets}
 
 
 # ───────────────────────── 认文件 ─────────────────────────
@@ -479,6 +512,7 @@ def put_file(kind, name, raw, source="上传", meta=None):
             e["df"] = _csv_df(raw)
         lst.append(e)
         lst[:] = [x for x in lst if x["day"] == e["day"]][-20:]
+        nv_store.save_file(e)          # 另存一份到 Lark，重启不丢
         return e
 
 
@@ -663,7 +697,8 @@ def sidebar(pages, current):
                                    f'border-radius:9px;background:{bg};color:#fff;display:grid;place-items:center;padding:0 5px}}')
                 elif t == nxt:
                     miss = [n for n, have, _ in needs_status(t) if not have]
-                    sub = "文件齐了，可以做" if not miss else f"还缺 {miss[0]}" + (f" 等 {len(miss)} 份" if len(miss) > 1 else "")
+                    sub = ("文件齐了，可以做" if not miss else f"还缺 {miss[0]}" if len(miss) == 1 and len(miss[0]) <= 18
+                           else f"还缺 {len(miss)} 份文件")   # 太长会折成两行，把下面的行往下推
                     css.append(f'.st-key-nvnav_{k} a::after{{content:"接下来";{mark_base}color:var(--nv-sacc)}}')
                 else:
                     sub = "还没做"
@@ -674,6 +709,34 @@ def sidebar(pages, current):
         for t in ("新款拣货程序更新", "运行记录", "设置"):
             link(t, {"新款拣货程序更新": "new", "运行记录": "log", "设置": "set"}[t])
         st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
+
+
+@st.cache_resource
+def app_version() -> str:
+    """线上跑的是哪一版：每次发布时写进 version.txt；没有就看 git 最后一次提交时间。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        with open(os.path.join(here, "version.txt"), encoding="utf-8") as f:
+            v = f.read().strip()
+            if v:
+                return v
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import subprocess
+        ts = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=here, capture_output=True, text=True,
+                            timeout=5).stdout.strip()
+        if ts:
+            return datetime.fromtimestamp(int(ts), LA).strftime("%m/%d %H:%M")
+    except Exception:  # noqa: BLE001
+        pass
+    return "本地版本"
+
+
+def version_footer():
+    """左边栏最下面一行小字：版本。用来确认线上是不是最新版。"""
+    with st.sidebar:
+        st.markdown(f"<div class='nv-ver'>版本 {esc(app_version())}</div>", unsafe_allow_html=True)
 
 
 # ───────────────────────── 页头 ─────────────────────────
@@ -761,6 +824,7 @@ def record_run(report):
                     (t - datetime.fromisoformat(e["ts"])).total_seconds() < 600:
                 return
         log.append(entry)
+        nv_store.save_run(entry)       # 另存一份到 Lark，重启不丢
         try:
             os.makedirs(nv_lark.DATA_DIR, exist_ok=True)
             with open(RUNLOG_FILE, "a", encoding="utf-8") as f:
@@ -775,7 +839,7 @@ def runlog(day: str = None):
 
 
 def runlog_df(entries):
-    icon = {"ok": "✅ 正常", "warn": "⚠️ 要核对", "bad": "🔴 不能直接用"}
+    icon = {"ok": "正常", "warn": "要核对", "bad": "不能直接用"}
     return pd.DataFrame([{"时间(LA)": e["ts"][5:16].replace("T", " "), "谁": e["who"], "程序": e["tool"],
                           "结果": icon[e["status"]] + (f" {e['n_check']} 项" if e["status"] == "warn" else ""),
                           "要核对的事": "；".join(e["titles"][:3])} for e in reversed(entries)])
@@ -787,6 +851,7 @@ def put_metric(tool, md5, data):
     with _lock:
         mets = _store()["metrics"]
         mets.setdefault(today(), {}).setdefault(tool, {})[md5] = dict(data, at=now_la().strftime("%H:%M"))
+        nv_store.save_metric(today(), tool, md5, mets[today()][tool][md5])   # 另存一份到 Lark
         for d in sorted(mets)[:-7]:
             mets.pop(d, None)
         try:

@@ -98,6 +98,7 @@ with st.sidebar:
                       help="管理员配置好 Lark 登录后，这里会变成「用 Lark 登录」。")
     if st.session_state.get("nv_login_err"):
         st.error(st.session_state["nv_login_err"])
+C.version_footer()
 
 C.page_header(nav.title, st.session_state["nv_pages"])
 nav.run()

@@ -599,40 +599,63 @@ def build_report(r: ParseResult, pivot: pd.DataFrame, has_catalog: bool, catalog
                  f"{int(special['Total'].sum())} 件，排在拣货单最后、单独处理。",
                  detail=special[["Product Name", "Total"]])
     if r.b_chain_total:
-        rep.done("B链产品", f"{r.b_chain_total} 件（见下方蓝色区）")
+        rep.done("B链产品", f"{r.b_chain_total} 件（见下方「B链产品」）")
     return rep
 
 
-def render_kpis(r: ParseResult, pivot: pd.DataFrame):
+SORT_OPTIONS = ["按库位顺序(拣货模式)", "按字母顺序(A-Z)"]
+
+
+def sorted_display(pivot: pd.DataFrame) -> pd.DataFrame:
+    """按页面上选的排序方式排好（默认按库位）。结果卡里的下载和下面的明细表用的是同一份。"""
+    mode = st.session_state.get("tkp_sort", SORT_OPTIONS[0])
+    return sort_summary(pivot, by_location=mode.startswith("按库位"))
+
+
+def render_card(rep: Report, r: ParseResult, pivot: pd.DataFrame):
+    """12-06 新外观：结论 + 几个数 + 下载按钮，放在同一张结果卡上（和 ① ② ③ 一样）。"""
     special = pivot["库位"] == LOC_SPECIAL
-    kpi_grid([
-        ("primary", "PDF 标注", r.expected_total, "Item quantity"),
-        ("success", "实际提取", r.total_qty, "含 bundle + B链"),
-        ("", "普通甲片", int(pivot.loc[~special, "Total"].sum()), "有库位"),
-        ("muted", "特殊款", int(pivot.loc[special, "Total"].sum()), "无尺寸/无库位"),
-        ("bchain", "B链产品", r.b_chain_total, "工具包/折叠盒/美甲册/笔/胶…"),
-    ])
-    detail_section("提取明细", [
-        ("Free Giveaway (NF001)", "pink", f"{r.mystery_units} 件"),
-        ("Mystery Set (NM001)", "pink", f"{r.nm_units} 件"),
-        ("Choose Sets(混合套装)", "pink", f"{r.choose_sets_units} 件"),
-        ("Auction 拍卖单", "pink", f"{r.auction_order_total} 单 / {r.auction_units} 件"),
-        ("bundle 拆分多出件数", "", f"+{r.bundle_extra} 件"),
-        ("B链产品合计", "blue", f"{r.b_chain_total} 件"),
-    ])
+    rep.verdict = "拣货单做好了，可以下载"
+    with rep.card():
+        C.kpis([(r.expected_total, "件 PDF 标注"),
+                (r.total_qty, "件实际提取（含 bundle、B链）"),
+                (int(pivot.loc[~special, "Total"].sum()), "件普通甲片"),
+                (int(pivot.loc[special, "Total"].sum()), "件特殊款"),
+                (r.b_chain_total, "件 B链产品")])
+        extra = [(r.mystery_units, "Free Giveaway (NF001)"),
+                 (r.nm_units, "Mystery Set (NM001)"),
+                 (r.choose_sets_units, "Choose Sets(混合套装)")]
+        parts = [(f"{n} 件", lab) for n, lab in extra if n]
+        if r.auction_units:
+            parts.append((f"{r.auction_order_total} 单 / {r.auction_units} 件", "Auction 拍卖单"))
+        if r.bundle_extra:
+            parts.append((f"+{r.bundle_extra} 件", "bundle 拆分多出"))
+        if parts:
+            C.kpis([(v, lab) for v, lab in parts])
+        b_chain_agg = r.b_chain_agg
+        C.action_card("下载拣货明细，按库位拣货",
+                      "顺序和下面「拣货明细表」一致（默认按库位，从 A-01-01 顺着货架走一遍）。"
+                      + ("<br>B链产品也在这份 CSV 里。" if b_chain_agg else ""))
+        display = sorted_display(pivot)[["库位", "Product Name", "S", "M", "L", "Total"]]
+        st.download_button(
+            "下载拣货明细 CSV（含 B链）" if b_chain_agg else "下载产品明细 CSV",
+            data=build_csv(display, b_chain_agg),
+            file_name="product_summary_named.csv",
+            mime="text/csv", type="primary", on_click="ignore",
+        )
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
 
 
 def render_table(r: ParseResult, pivot: pd.DataFrame):
-    """排序选择 + 明细表 + 图例 + 下载按钮"""
-    html('<div class="nv-divider"></div>')
-    section_header("拣货明细表")
-    sort_mode = st.radio(
-        "排序方式",
-        ["按库位顺序(拣货模式)", "按字母顺序(A-Z)"],
+    """排序选择 + 明细表 + 图例"""
+    st.markdown("<div class='nv-h2'>拣货明细表<span class='nv-s'>新款、缺库位、无尺寸特殊款用底色标出</span></div>",
+                unsafe_allow_html=True)
+    st.radio(
+        "排序方式", SORT_OPTIONS, key="tkp_sort",
         horizontal=True, label_visibility="collapsed",
         help="拣货模式:从 A-01-01 顺着货架走一遍即可。字母顺序:按产品名 A-Z 排列,方便查找",
     )
-    pivot = sort_summary(pivot, by_location=sort_mode.startswith("按库位"))
+    pivot = sorted_display(pivot)
     new_names = {SKU_NAMES[p] for p in NEW_SKUS if p in SKU_NAMES}
     display = pivot[["库位", "Product Name", "S", "M", "L", "Total"]]
 
@@ -648,7 +671,7 @@ def render_table(r: ParseResult, pivot: pd.DataFrame):
         return [f'background-color: {color}'] * len(row)
 
     styled = display.style.apply(highlight_row, axis=1).set_properties(**{
-        'font-size': '13px', 'color': '#6b4f55',
+        'font-size': '13px', 'color': '#2B2024',
     })
     st.dataframe(styled, width="stretch", hide_index=True,
                  height=min(600, 50 + len(display) * 35))
@@ -662,28 +685,18 @@ def render_table(r: ParseResult, pivot: pd.DataFrame):
         f'border-radius:3px;"></span><span>{name}</span></div>'
         for bg, bd, name in legend
     )
-    html(f'<div style="display:flex; gap:18px; flex-wrap:wrap; padding:10px 0; '
-         f'font-size:12px; color:#8a7170;">{items}</div>')
-
-    html('<div style="margin-top:18px;"></div>')
-    b_chain_agg = r.b_chain_agg
-    st.download_button(
-        "下载拣货明细 CSV（含 B链）" if b_chain_agg else "下载产品明细 CSV",
-        data=build_csv(display, b_chain_agg),
-        file_name="product_summary_named.csv",
-        mime="text/csv",
-    )
+    html(f'<div style="display:flex; gap:18px; flex-wrap:wrap; padding:4px 0 10px 0; '
+         f'font-size:12.5px; color:var(--nv-muted);">{items}</div>')
 
 
 def render_b_chain(b_chain_agg: dict):
     if not b_chain_agg:
         return
-    html('<div class="nv-divider"></div>')
-    html('<div class="bchain-wrap"><div class="bchain-header">🛍️ B链产品</div>')
+    st.markdown(f"<div class='nv-h2'>B链产品<span class='nv-s'>工具包 / 折叠盒 / 美甲册 / 笔 / 胶… 共 {sum(b_chain_agg.values())} 件</span></div>",
+                unsafe_allow_html=True)
     b_df = pd.DataFrame(sorted(b_chain_agg.items()), columns=["产品名称", "数量"])
     st.dataframe(b_df, width="stretch", hide_index=True,
                  height=50 + len(b_df) * 38)
-    html('</div>')
 
 
 def main():
@@ -704,9 +717,9 @@ def main():
         return
 
     pivot = build_summary(result.sku_counts, sku_to_location)
-    section_header("本次结果汇报")
-    build_report(result, pivot, has_catalog, catalog_error).render()
-    render_kpis(result, pivot)
+    rep = build_report(result, pivot, has_catalog, catalog_error)
+    render_card(rep, result, pivot)
+    rep.render()
     render_table(result, pivot)
     render_b_chain(result.b_chain_agg)
     with st.expander("逐行明细（PDF 每一行是怎么读的）"):
