@@ -2,7 +2,7 @@
 #   slip PDF + TikTok 订单表 → 判定每一单送不送 → 在 slip 上贴标签（右上角，Tracking 那一行右边）
 #   规则写在 gift_rules.py 最上面；活动日期 / 门槛 / 赠品名在页面「活动设置」里改，下一次活动不用改代码。
 #   跟黑五那套的区别：不分直播 / 非直播、只有一档；实付一律 = Order Amount − 运费（含税）；
-#   合包合计才够的、订单表里没有的、金额对不上的 → 不猜，贴橙色「请核对」并列进核对清单。
+#   合包（同物流单号）按包裹合计算、够了送 1 支；订单表里没有的、金额对不上的 → 不猜，贴橙色「请核对」。
 import os
 from datetime import date
 from decimal import Decimal
@@ -90,9 +90,9 @@ show = ["slip页码", "买家 Handle", "Order ID", "下单时间（洛杉矶）"
 
 if n_chk:
     nvr.check("这些单程序没法定，slip 上贴了橙色「请核对」",
-              "订单表里找不到、金额几行写得不一样、读不到下单时间，或者合包后合计才够门槛。",
+              "订单表里找不到、同一单几行写得不一样，或者读不到下单时间。",
               detail=res[res["结论"] == G.CHECK][show].reset_index(drop=True),
-              fix="按「原因」处理：订单表没盖住就重新导出更长的时间段再跑；合包合计达标的由你决定送不送，决定后在 slip 上手写。")
+              fix="按「原因」处理：订单表没盖住就重新导出更长的时间段再跑；其它的去 TikTok 后台看这一单，送的话在 slip 上手写。")
 bad = [o for o in orders.values() if o.oid in slip and o.problems]
 if bad:
     nvr.check("订单表里有几单数据对不上", "同一单的几行商品写了不一样的金额 / 时间 / 状态，这几单没自动判，slip 上贴了橙色「请核对」。",
@@ -106,7 +106,8 @@ if len(canc):
     nvr.check("slip 里有已取消的订单", "取消的单不送，也不该发货。", detail=canc[show].reset_index(drop=True),
               fix="确认这几单是不是真的不用发。", level="idle")
 
-nvr.done(f"送{camp.gift}", f"{n_send} 单（slip 右上角已贴蓝色「满额赠：{camp.gift}」）")
+n_pens = sum(1 for d in dec.values() if d.verdict == G.SEND and d.label)
+nvr.done(f"送{camp.gift}", f"{n_pens} 支（{n_send} 单，合包的一个包裹只送 1 支；slip 右上角已贴蓝色「满额赠：{camp.gift}」）")
 nvr.done("slip", f"{n_pages} 页 / {len(slip)} 单")
 in_win = res["下单时间（洛杉矶）"].str[:10].between(f"{camp.start:%Y-%m-%d}", f"{camp.end:%Y-%m-%d}")
 nvr.info(f"不送：{n_no} 单", f"活动期内没到 ${camp.threshold} 的 {int(((res['结论'] == G.NO) & in_win).sum())} 单，"
@@ -118,7 +119,7 @@ if others:
              detail=pd.DataFrame([{"Order ID": o.oid, "买家 Handle": o.buyer,
                                    "下单时间（洛杉矶）": f"{o.created:%Y-%m-%d %H:%M}", "实付（含税不含运费）": float(o.paid),
                                    "订单状态": o.status} for o in others]))
-nvr.verdict = f"{n_send} 单送{camp.gift}" + (f"，{n_chk} 单要你核对" if n_chk else "")
+nvr.verdict = f"送 {n_pens} 支{camp.gift}" + (f"，{n_chk} 单要你核对" if n_chk else "")
 nvr.render()
 
 c1, c2 = st.columns(2)

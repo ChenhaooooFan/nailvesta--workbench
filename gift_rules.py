@@ -7,7 +7,8 @@
   · 不分直播 / 非直播，不分档，没有买三赠一的特殊规则
   · 已取消的订单不送；订单表里找不到的订单不猜，贴「待核对」
 
-合包（同一个物流单号下有几单）：每单单独算。几单都不够、加起来够的，不自动送，贴「待核对」由人决定。
+合包（同一个物流单号下有几单，12/07 Sisley 定）：按包裹算。包裹里活动期内、没取消的订单实付加起来 ≥ 门槛
+→ 这个包裹送 1 支（不按单数叠加），标签贴在包裹第一单那页；包裹里其它单不再贴。
 
 这里只放计算，不碰 Streamlit，方便单独测试（tests/test_gift_rules.py）。
 """
@@ -295,11 +296,26 @@ def decide(slip: Dict[str, SlipOrder], orders: Dict[str, Order], camp: Campaign)
         ok = [d for d in ds if d.in_window and d.paid is not None and d.verdict != CHECK
               and not orders.get(d.oid, Order(d.oid)).cancelled]
         total = sum((d.paid for d in ok), Decimal("0"))
-        if not any(d.verdict == SEND for d in ds) and total >= th:
-            for d in ok:
-                d.verdict = CHECK
-                d.reason = f"合包 {len(oids)} 单，单笔都不到 ${th}，加起来 ${total} 达标：送不送请决定"
-                d.label = f"{camp.gift}？合包合计达标，请决定"
+        if total >= th:
+            first = ds[0]
+            for d in ds:
+                if d in ok or d.verdict == SEND:
+                    d.verdict = SEND
+                    d.reason = f"合包 {len(oids)} 单合计 ${total} ≥ ${th}，整个包裹送 1 支"
+                    d.label = ""
+                elif d.verdict == CHECK:          # 包裹已经达标：这单查不查都不影响送不送
+                    d.reason += f"（包裹其它单合计已达标，已送 1 支）"
+                    d.label = ""
+            first.label = f"满额赠：{camp.gift}" if first.verdict == SEND else first.label
+            if first.verdict != SEND:             # 第一单本身查不到：标签贴在第一个达标的单上
+                next(d for d in ds if d.verdict == SEND).label = f"满额赠：{camp.gift}"
+            for d in ds:
+                if d.verdict == SEND and not d.label:
+                    d.reason += f"（标签贴在同包裹 {next(x.oid for x in ds if x.label and x.verdict == SEND)} 那页）"
+        else:
+            for d in ds:
+                if d.verdict == NO and d in ok:
+                    d.reason = f"合包 {len(oids)} 单合计 ${total} < ${th}"
     return out
 
 
