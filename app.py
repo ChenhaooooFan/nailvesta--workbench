@@ -50,6 +50,7 @@ PAGES = [
     home,
     P("apps/tk_picking.py", "TK 拣货单", "tk-picking"),
     P("apps/b4_annotator.py", "B4 赠品标注", "b4"),
+    P("apps/kol_exchange.py", "达人换货标注", "kol-exchange"),
     P("apps/shop_picking.py", "独立站拣货单", "shop-picking"),
     P("apps/waterlabel.py", "水单", "waterlabel"),
     P("apps/inventory_center.py", "① 库存扣减中心", "inventory"),

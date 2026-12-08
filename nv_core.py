@@ -53,7 +53,9 @@ FILE_KINDS = {
                   users=["水单", "① 库存扣减中心"]),
     "深度达人单": dict(short="深达水单表", how="Lark 水单表「深度达人单」→ 导出 CSV",
                   users=["水单", "① 库存扣减中心"]),
-    "达人换货统计表": dict(short="达人换货表", how="Lark 达人换货统计表 → 导出 CSV", users=["① 库存扣减中心"]),
+    "达人单 Slip": dict(short="达人单 Packing Slip PDF", how="TikTok 后台 → 达人单（CBT）→ 打印 Packing Slip",
+                      users=["达人换货标注"]),
+    "达人换货统计表": dict(short="达人换货表", how="Lark 达人换货统计表 → 导出 CSV", users=["达人换货标注", "① 库存扣减中心"]),
     "其它出库扣减": dict(short="其它出库表", how="Lark 其它出库扣减 → 导出 CSV", users=["① 库存扣减中心"]),
     "未发出包裹信息记录表": dict(short="未发出包裹表", how="Lark 未发出包裹信息记录表 → 导出 CSV", users=["① 库存扣减中心"]),
     "退货入库明细": dict(short="退货入库表", how="Lark 退货入库明细 → 导出 CSV", users=["① 库存扣减中心"]),
@@ -72,13 +74,16 @@ FILE_KINDS = {
 LARK_TABLE_KINDS = nv_lark.TABLE_KINDS
 
 # ───────────────────────── 页面登记表 ─────────────────────────
-STEP_ORDER = ["TK 拣货单", "B4 赠品标注", "独立站拣货单", "水单",
+STEP_ORDER = ["TK 拣货单", "B4 赠品标注", "达人换货标注", "独立站拣货单", "水单",
               "① 库存扣减中心", "B 链库存扣减", "② TK 后台库存上传", "③ 独立站库存上传"]
 PAGE_META = {
     "TK 拣货单": dict(section="TK 订单履约", needs=["TikTok List", "产品图册"], tools=["TK拣货单"],
                    makes="按库位排好的拣货单", tip="有几批 List（CBT、USPS…）就分别出几张。"),
     "B4 赠品标注": dict(section="TK 订单履约", needs=["TikTok Slip", "B4G1"], tools=["B4赠品标注"],
                     makes="喷好黄的 slip PDF + 核对清单（活动期再传订单表，同一份 PDF 右上角贴满额送笔）", tip="B4 表用打包前导出的就可以。"),
+    "达人换货标注": dict(section="TK 订单履约", needs=["达人单 Slip", "达人换货统计表"], tools=["达人换货标注"],
+                    makes="原款画叉、换货款喷黄的达人单 slip + 换货达人的 Tracking 后四位",
+                    tip="换货表用打包前导出的就可以；后四位复制回表后再勾「是否打包」。"),
     "独立站拣货单": dict(section="独立站履约", needs=["独立站 Slip", "产品图册"], tools=["独立站拣货单"],
                    makes="按库位排好的拣货单"),
     "水单": dict(section="水单履约", needs=["新普通水单", "深度达人单"],
@@ -296,11 +301,12 @@ hr {border-color:var(--nv-line2) !important;}
 """
 
 NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/format_list_bulleted:", "B4 赠品标注": ":material/redeem:",
+            "达人换货标注": ":material/swap_horiz:",
             "独立站拣货单": ":material/shopping_bag:", "水单": ":material/water_drop:", "① 库存扣减中心": ":material/inventory_2:",
             "B 链库存扣减": ":material/home_repair_service:", "② TK 后台库存上传": ":material/cloud_upload:",
             "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:",
             "运行记录": ":material/history:", "设置": ":material/settings:"}
-NAV_GROUPS = [("订单履约", STEP_ORDER[:4]), ("库存", STEP_ORDER[4:])]
+NAV_GROUPS = [("订单履约", STEP_ORDER[:5]), ("库存", STEP_ORDER[5:])]
 
 
 def esc(text) -> str:
@@ -559,8 +565,9 @@ def describe(e, with_name=True):
     return f"{nm}{src}{e['at']:%H:%M} {e['who']}"
 
 
-ACCEPTS_AS = {"新款明细": {"产品图册"}}          # 这个输入框也收哪些「长得像别的」的文件
-ACCEPTS_COLS = {"新款明细": {"SKU", "款式英文名称"}}  # 前提：必须有这些列
+ACCEPTS_AS = {"新款明细": {"产品图册"},          # 这个输入框也收哪些「长得像别的」的文件
+              "达人单 Slip": {"TikTok Slip"}}    # 达人单 slip 和顾客 slip 长得一样，在达人换货页传的就按达人单收
+ACCEPTS_COLS = {"新款明细": {"SKU", "款式英文名称"}, "达人单 Slip": set()}  # 前提：必须有这些列
 
 
 def _cols(raw):
