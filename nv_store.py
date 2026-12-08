@@ -49,7 +49,7 @@ def enabled() -> bool:
 
 
 def status() -> dict:
-    return dict(_status, queued=_q.unfinished_tasks)
+    return dict(_status, queued=_q.unfinished_tasks + len(_parked))
 
 
 def _mark(ok: bool, err: str = ""):
@@ -222,13 +222,20 @@ def _download(file_token) -> bytes:
 
 
 # ───────────────────────── 后台写入 ─────────────────────────
+_parked = []          # 连试几次都写不进去的，先放一边，不挡后面的；每 5 分钟整批再试
+
+
 def _run():
-    # 写不进去不再三次就扔掉：一直重试（间隔越来越长，最长 5 分钟），程序不重启就不会丢；
-    # 错误显示在「设置」页「数据存档」那一行。
+    # 写不进去不再三次就扔掉：同一条连试 5 次还不行就先放一边（不挡后面的写入），每 5 分钟再试一轮，
+    # 程序不重启就不会丢；错误和没写进去的条数显示在「设置」页「数据存档」那一行。
     while True:
-        job = _q.get()
-        attempt = 0
-        while True:
+        try:
+            job = _q.get(timeout=300)
+        except queue.Empty:
+            while _parked:
+                _q.put(_parked.pop(0))
+            continue
+        for attempt in range(5):
             try:
                 job()
                 _mark(True)
@@ -237,8 +244,9 @@ def _run():
                 _mark(False, str(e)[:300])
                 _status["failed"] += 1
                 _schema_cache.clear()          # 万一有人改了表的列，下次重读
-                attempt += 1
-                time.sleep(min(300, 3 * attempt))
+                time.sleep(3 * (attempt + 1))
+        else:
+            _parked.append(job)
         _q.task_done()
 
 
