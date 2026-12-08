@@ -73,6 +73,11 @@ def test_inconsistent_amount():
     orders = G.parse_orders([df])
     d = G.decide(slip_of(["300000000000000001"]), orders, CAMP)
     assert d["300000000000000001"].verdict == "待核对"
+    for col, val in (("Created Time", "12/15/2026 10:00:00 AM"), ("Order Status", "Cancelled")):
+        df = export([("300000000000000001", "60.00", "0", "12/09/2026 10:00:00 AM")])
+        df.loc[2, col] = val
+        d = G.decide(slip_of(["300000000000000001"]), G.parse_orders([df]), CAMP)
+        assert d["300000000000000001"].verdict == "待核对", col
 
 
 def test_annotate_pdf():

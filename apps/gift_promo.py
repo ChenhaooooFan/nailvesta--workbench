@@ -95,7 +95,7 @@ if n_chk:
               fix="按「原因」处理：订单表没盖住就重新导出更长的时间段再跑；合包合计达标的由你决定送不送，决定后在 slip 上手写。")
 bad = [o for o in orders.values() if o.oid in slip and o.problems]
 if bad:
-    nvr.check("订单表里有几单数据对不上", "同一单的几行商品写了不一样的金额 / 时间，这几单没按金额判。",
+    nvr.check("订单表里有几单数据对不上", "同一单的几行商品写了不一样的金额 / 时间 / 状态，这几单没自动判，slip 上贴了橙色「请核对」。",
               detail=pd.DataFrame([{"Order ID": o.oid, "问题": "；".join(o.problems)} for o in bad]),
               fix="去 TikTok 后台看这一单的实付和运费。")
 if pages_no_oid:

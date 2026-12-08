@@ -116,6 +116,7 @@ class Order:
     buyer: str = ""
     tracking: str = ""
     rows: int = 0
+    conflict: bool = False
     problems: List[str] = field(default_factory=list)
 
     @property
@@ -171,8 +172,8 @@ def parse_orders(frames: List[pd.DataFrame]) -> Dict[str, Order]:
         o.tax = money(one("tax"))
         if o.amount is None:
             o.problems.append("Order Amount 是空的 / 读不懂")
-        if len(v.get("amount", ())) > 1 or len(v.get("shipping", ())) > 1:
-            o.amount = None       # 金额不一致：不判
+        if any(len(v.get(k, ())) > 1 for k in ("amount", "shipping", "created", "status")):
+            o.conflict = True     # 金额 / 时间 / 状态几行不一致：不判，交给人核对
     return out
 
 
@@ -259,7 +260,9 @@ def decide(slip: Dict[str, SlipOrder], orders: Dict[str, Order], camp: Campaign)
         created, src = (o.created, "订单表") if o.created else (so.created, "slip")
         d = Decision(oid, NO, "", paid=o.paid, created=created, created_src=src)
         d.in_window = None if created is None else (camp.start <= created.date() <= camp.end)
-        if o.cancelled:
+        if o.conflict:
+            d.verdict, d.reason = CHECK, "；".join(o.problems)
+        elif o.cancelled:
             d.verdict, d.reason = NO, f"订单已取消（{o.status}）"
         elif created is None:
             d.verdict, d.reason = CHECK, "读不到下单时间"
