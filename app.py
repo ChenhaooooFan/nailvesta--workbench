@@ -56,6 +56,7 @@ PAGES = [
     P("apps/bchain_stock.py", "B 链库存扣减", "bchain"),
     P("apps/tk_stock.py", "② TK 后台库存上传", "tk-stock"),
     P("apps/shop_stock.py", "③ 独立站库存上传", "shop-stock"),
+    P("apps/gift_promo.py", "满额赠品标注", "gift-promo"),
     P("apps/new_sku.py", "新款拣货程序更新", "new-sku"),
     P("pages_runlog.py", "运行记录", "runlog"),
     P("pages_settings.py", "设置", "settings"),

@@ -39,7 +39,9 @@ FILE_KINDS = {
     "TikTok List": dict(short="TikTok List PDF", how="TikTok 后台 → 订单 → 打印 Picking List",
                         users=["TK 拣货单", "① 库存扣减中心"]),
     "TikTok Slip": dict(short="TikTok Packing Slip PDF", how="TikTok 后台 → 订单 → 打印 Packing Slip",
-                        users=["B4 赠品标注"]),
+                        users=["B4 赠品标注", "满额赠品标注"]),
+    "TikTok 订单表": dict(short="TikTok 订单表", how="TikTok 后台 → 订单 → 导出 All orders（CSV / XLSX）",
+                       users=["满额赠品标注"]),
     "独立站 Slip": dict(short="独立站 Packing Slip PDF", how="Shopify → 订单 → Print packing slips",
                       users=["独立站拣货单", "① 库存扣减中心"]),
     "产品图册": dict(short="产品图册", how="Lark 产品图册 → 导出「当前数据表全部数据」",
@@ -95,6 +97,9 @@ PAGE_META = {
                         tools=["TK库存上传"], makes="TikTok 模板的库存列（美甲 + B 链）"),
     "③ 独立站库存上传": dict(section="库存", needs=["核算后库存|库存表", "Shopify 库存导出"], tools=["独立站库存上传"],
                        makes="Shopify 可导入的库存文件"),
+    "满额赠品标注": dict(section="活动期间", needs=["TikTok Slip", "TikTok 订单表"], tools=["满额赠品标注"],
+                   makes="右上角贴好「满额赠」标签的 slip PDF + 每单一行的核对表",
+                   tip="活动日期、门槛、送什么在页面最上面「活动设置」里改。"),
     "新款拣货程序更新": dict(section="上新时", needs=["新款明细"], tools=["新款更新器"],
                      makes="新的 sku_data.py（拣货单认得新款名）"),
 }
@@ -296,7 +301,7 @@ hr {border-color:var(--nv-line2) !important;}
 NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/format_list_bulleted:", "B4 赠品标注": ":material/redeem:",
             "独立站拣货单": ":material/shopping_bag:", "水单": ":material/water_drop:", "① 库存扣减中心": ":material/inventory_2:",
             "B 链库存扣减": ":material/home_repair_service:", "② TK 后台库存上传": ":material/cloud_upload:",
-            "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:",
+            "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:", "满额赠品标注": ":material/card_giftcard:",
             "运行记录": ":material/history:", "设置": ":material/settings:"}
 NAV_GROUPS = [("订单履约", STEP_ORDER[:4]), ("库存", STEP_ORDER[4:])]
 
@@ -457,6 +462,8 @@ def identify_file(name: str, raw: bytes) -> str:
             try:
                 z = zipfile.ZipFile(io.BytesIO(raw))
                 ss = z.read("xl/sharedStrings.xml").decode("utf-8", "ignore") if "xl/sharedStrings.xml" in z.namelist() else ""
+                if "Order Amount" in ss and "Created Time" in ss:
+                    return "TikTok 订单表"
                 if "Seller SKU" in ss or "warehouse_quantity" in ss:
                     return "TikTok 库存模板"
             except Exception:  # noqa: BLE001
@@ -466,6 +473,9 @@ def identify_file(name: str, raw: bytes) -> str:
             df = _csv_df(raw)
         if df is None:
             return ""
+        import gift_rules
+        if gift_rules.is_order_export(df.columns):
+            return "TikTok 订单表"
         import bchain_rules
         if bchain_rules.is_bchain_table(df):
             return "B链库存表"
@@ -706,8 +716,8 @@ def sidebar(pages, current):
                         css.append(f".st-key-nvnav_{k} a{{color:var(--nv-smuted) !important}}")
                 link(t, k, sub)
         st.markdown("<div class='nv-sdiv'></div>", unsafe_allow_html=True)
-        for t in ("新款拣货程序更新", "运行记录", "设置"):
-            link(t, {"新款拣货程序更新": "new", "运行记录": "log", "设置": "set"}[t])
+        for t in ("满额赠品标注", "新款拣货程序更新", "运行记录", "设置"):
+            link(t, {"满额赠品标注": "gift", "新款拣货程序更新": "new", "运行记录": "log", "设置": "set"}[t])
         st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
 
 
