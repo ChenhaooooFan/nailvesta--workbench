@@ -1,5 +1,5 @@
 # 12-08：达人换货标注
-#   达人单 slip + 达人换货统计表 → slip 上原款式画红叉、要发的款式喷黄（款式 ｜ 库位 尺码），
+#   达人单 slip + 达人换货统计表 → slip 上原款式画红叉、要发的款式标绿（款式 ｜ 库位 尺码），
 #   高姐只看 slip 打包，不用再翻换货表；同时读出每个换货达人的 Tracking 后四位，买单人员复制回换货表。
 #   规则都在 kol_exchange_rules.py；这里只管页面。
 import fitz  # PyMuPDF
@@ -13,7 +13,7 @@ from nv_report import Report
 pdf_file = C.file_input("达人单 Slip", "达人单 Packing Slip PDF", key="kx_pdf", types=["pdf"])
 csv_file = C.file_input("达人换货统计表", "达人换货统计表（Lark 导出 CSV）", key="kx_csv", types=["csv"])
 C.hint("按<b>达人Handle</b>（slip 上的 Buyer ID）找到那一单：slip 上<b>原款式那几行画红叉</b>，"
-       "空白处<b>喷黄写要发的款式 ｜ 库位 尺码</b>（表里「发货款式」列了几款就写几行，打包只看黄色）。"
+       "空白处<b>标绿写要发的款式 ｜ 库位 尺码</b>（表里「发货款式」列了几款就写几行，打包只看绿色）。"
        "对不上的不乱划，贴橙色「请核对」。")
 
 if not (pdf_file and csv_file):
@@ -35,20 +35,20 @@ with st.spinner("正在匹配并标注…"):
 chk = res[res["状态"].str.startswith("⚠️")]
 none = res[res["状态"].str.startswith("➖")]
 skip = res[res["状态"].str.startswith("ℹ️")]
-show = ["状态", "表第几行", "达人Handle", "slip页码", "Tracking后四位", "需要核对的地方", "原款式（划掉）", "按此发货（喷黄）"]
+show = ["状态", "表第几行", "达人Handle", "slip页码", "Tracking后四位", "需要核对的地方", "原款式（划掉）", "按此发货（标绿）"]
 
 nvr = Report("达人换货标注")
 if len(chk):
     nvr.check("这些换货要核对一下", "slip 对应页已贴橙色「请核对」。", detail=chk[show].reset_index(drop=True),
-              fix="看「需要核对的地方」：表写错了就回 Lark 改对再跑一次；确认没问题就按黄色发。")
+              fix="看「需要核对的地方」：表写错了就回 Lark 改对再跑一次；确认没问题就按绿色发。")
 if info["no_oid"]:
     nvr.check(f"slip 有 {len(info['no_oid'])} 页读不到 Order ID", "这几页程序没法匹配。",
               detail=pd.DataFrame({"slip页码": info["no_oid"]}), fix="确认传的是 TikTok 导出的 slip 原件。")
-nvr.done("已标注", f"{int(res['状态'].str.contains('已标注').sum())} 单换货（原款画叉 + 喷黄）")
+nvr.done("已标注", f"{int(res['状态'].str.contains('已标注').sum())} 单换货（原款画叉 + 标绿）")
 nvr.done("slip", f"{info['n_pages']} 页 / {info['n_orders']} 单")
 if len(none):
     nvr.info(f"换货表里有、但这批 slip 里没有的达人：{len(none)} 个", "多半是之前批次的记录，或这个达人的单不在这份 slip 里。",
-             detail=none[["表第几行", "达人Handle", "按此发货（喷黄）"]].reset_index(drop=True))
+             detail=none[["表第几行", "达人Handle", "按此发货（标绿）"]].reset_index(drop=True))
 if len(skip):
     nvr.info(f"同一达人表里有几行，只用了日期最新的那行：跳过 {len(skip)} 行", "",
              detail=skip[["表第几行", "达人Handle"]].reset_index(drop=True))

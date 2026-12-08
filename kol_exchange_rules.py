@@ -3,7 +3,7 @@
 # 做的事：
 #   1) 按「达人Handle」找到 slip 上对应的那一单（Buyer ID）
 #   2) slip 上「原款式名称」那几行商品画红叉（不发）
-#   3) 页面空白处喷黄：「达人换货：款式 ｜ 库位：xx  尺码」——发货款式表里列几款就写几行，打包只看黄色
+#   3) 页面空白处标绿：「达人换货：款式 ｜ 库位：xx  尺码」——发货款式表里列几款就写几行，打包只看绿色
 #   4) 读出这单的 Tracking 后四位，给买单人员复制回换货表
 # 对不上的（找不到 handle / 一个 handle 有几单 / slip 上找不到原款式 / 表里后四位跟 slip 不一样）
 # 不瞎标，贴橙色「请核对」，并列进核对清单。
@@ -27,7 +27,7 @@ try:
 except Exception:  # noqa: BLE001
     _SKU_NAMES = {}
 
-YELLOW = (255, 196, 0)      # 换货发货（跟截图一样的深黄，和 B4 的浅黄区分开）
+GREEN = (150, 230, 150)    # 换货发货：浅绿（达人单专用，跟顾客单 B4 的黄色、送笔标签区分开）
 ORANGE = (255, 178, 90)     # 请核对
 RED = (0.86, 0.1, 0.1)      # 红叉
 DPI_SCALE = 150 / 72
@@ -292,7 +292,7 @@ def _stamp(page, blank, items):
 
     sizes = (20, 18, 16, 14, 12, 11, 10, 9, 8)
     # 先找「每款一行、不折行」放得下的最大字号；不行再允许折行
-    line_h = next((lh for lh in sizes if all(n == 1 for n, (_, c) in zip(lines_at(lh), items) if c == YELLOW)
+    line_h = next((lh for lh in sizes if all(n == 1 for n, (_, c) in zip(lines_at(lh), items) if c == GREEN)
                    and sum(lines_at(lh)) * lh + 6 <= avail), None)
     if line_h is None:
         line_h = next((lh for lh in sizes if sum(lines_at(lh)) * lh + 6 <= avail), sizes[-1])
@@ -345,7 +345,7 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
     for _, r in table.iterrows():
         rec = dict(r)
         out = {"表第几行": r["row_no"], "达人Handle": r["handle"], "Tracking后四位": "", "状态": "", "slip页码": "",
-               "需要核对的地方": "", "原款式（划掉）": ", ".join(r["orig"]), "按此发货（喷黄）": "；".join(
+               "需要核对的地方": "", "原款式（划掉）": ", ".join(r["orig"]), "按此发货（标绿）": "；".join(
                    x.replace("达人换货：", "") for x in ship_lines(rec)), "表里原来的后四位": r["t4_table"]}
         cands = by_handle.get(r["h"], []) if r["h"] else []
         if not r["h"]:
@@ -390,13 +390,13 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
             elif r["t4_table"] and norm_t4(r["t4_table"]) != o["t4"]:
                 issues.append(f"表里 Tracking 后四位是 {r['t4_table']}，slip 上是 {o['t4']}")
             if not r["ship"]:
-                issues.append("表里发货款式没填，没喷黄")
+                issues.append("表里发货款式没填，没标绿")
             no_loc = [s for s in r["ship"] if is_nail(s, "") and not r["locs"].get(norm_name(s))]
             if no_loc:
                 issues.append(f"表里「发货库位」没写 {', '.join(no_loc)} 的库位")
             for row in hit_rows:
                 crosses.append((row["page"], row))
-            items = [(ln, YELLOW) for ln in ship_lines(rec)]
+            items = [(ln, GREEN) for ln in ship_lines(rec)]
             if issues:
                 items.append(("请核对：" + "；".join(issues), ORANGE))
             stamps.setdefault(o["stamp_page"], []).extend(items)
@@ -408,7 +408,7 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
         _cross(doc[p], row)
     blank_of = {p: b for o in orders.values() for p, b in o["blank"].items()}
     for p, items in stamps.items():
-        items = sorted(items, key=lambda x: x[1] != YELLOW)
+        items = sorted(items, key=lambda x: x[1] != GREEN)
         _stamp(doc[p], blank_of[p], items)
     buf = io.BytesIO()
     doc.save(buf)

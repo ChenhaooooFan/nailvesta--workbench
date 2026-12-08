@@ -82,7 +82,7 @@ PAGE_META = {
     "B4 赠品标注": dict(section="TK 订单履约", needs=["TikTok Slip", "B4G1"], tools=["B4赠品标注"],
                     makes="喷好黄的 slip PDF + 核对清单（活动期再传订单表，同一份 PDF 右上角贴满额送笔）", tip="B4 表用打包前导出的就可以。"),
     "达人换货标注": dict(section="TK 订单履约", needs=["达人单 Slip", "达人换货统计表"], tools=["达人换货标注"],
-                    makes="原款画叉、换货款喷黄的达人单 slip + 换货达人的 Tracking 后四位",
+                    makes="原款画叉、换货款标绿的达人单 slip + 换货达人的 Tracking 后四位",
                     tip="换货表用打包前导出的就可以；后四位复制回表后再勾「是否打包」。"),
     "独立站拣货单": dict(section="独立站履约", needs=["独立站 Slip", "产品图册"], tools=["独立站拣货单"],
                    makes="按库位排好的拣货单"),
