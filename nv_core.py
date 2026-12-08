@@ -40,6 +40,8 @@ FILE_KINDS = {
                         users=["TK 拣货单", "① 库存扣减中心"]),
     "TikTok Slip": dict(short="TikTok Packing Slip PDF", how="TikTok 后台 → 订单 → 打印 Packing Slip",
                         users=["B4 赠品标注"]),
+    "TikTok 订单表": dict(short="TikTok 订单表", how="TikTok 后台 → 订单 → 导出 All orders（CSV / XLSX）",
+                       users=["B4 赠品标注"]),
     "独立站 Slip": dict(short="独立站 Packing Slip PDF", how="Shopify → 订单 → Print packing slips",
                       users=["独立站拣货单", "① 库存扣减中心"]),
     "产品图册": dict(short="产品图册", how="Lark 产品图册 → 导出「当前数据表全部数据」",
@@ -76,7 +78,7 @@ PAGE_META = {
     "TK 拣货单": dict(section="TK 订单履约", needs=["TikTok List", "产品图册"], tools=["TK拣货单"],
                    makes="按库位排好的拣货单", tip="有几批 List（CBT、USPS…）就分别出几张。"),
     "B4 赠品标注": dict(section="TK 订单履约", needs=["TikTok Slip", "B4G1"], tools=["B4赠品标注"],
-                    makes="喷好黄的 slip PDF + 核对清单", tip="B4 表用打包前导出的就可以。"),
+                    makes="喷好黄的 slip PDF + 核对清单（活动期再传订单表，同一份 PDF 右上角贴满额送笔）", tip="B4 表用打包前导出的就可以。"),
     "独立站拣货单": dict(section="独立站履约", needs=["独立站 Slip", "产品图册"], tools=["独立站拣货单"],
                    makes="按库位排好的拣货单"),
     "水单": dict(section="水单履约", needs=["新普通水单", "深度达人单"],
@@ -457,6 +459,8 @@ def identify_file(name: str, raw: bytes) -> str:
             try:
                 z = zipfile.ZipFile(io.BytesIO(raw))
                 ss = z.read("xl/sharedStrings.xml").decode("utf-8", "ignore") if "xl/sharedStrings.xml" in z.namelist() else ""
+                if "Order Amount" in ss and "Created Time" in ss:
+                    return "TikTok 订单表"
                 if "Seller SKU" in ss or "warehouse_quantity" in ss:
                     return "TikTok 库存模板"
             except Exception:  # noqa: BLE001
@@ -466,6 +470,9 @@ def identify_file(name: str, raw: bytes) -> str:
             df = _csv_df(raw)
         if df is None:
             return ""
+        import gift_rules
+        if gift_rules.is_order_export(df.columns):
+            return "TikTok 订单表"
         import bchain_rules
         if bchain_rules.is_bchain_table(df):
             return "B链库存表"

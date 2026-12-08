@@ -165,6 +165,8 @@ with col1:
 with col2:
     csv_file = C.file_input("B4G1", "B4 表（Lark 导出 CSV）", key="b4_csv", types=["csv"])
 C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
+import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加，贴在同一份 PDF 右上角）
+gift_files, gift_camp = gift_ui.inputs()
 
 if not (pdf_file and csv_file):
     st.stop()
@@ -451,9 +453,19 @@ if n_none:
     nvr.info(f"B4 表里有、但本批 slip 里没有的：{int(n_none)} 条", "多半是之前批次的记录。", detail=_rows("➖"))
 if n_dedup:
     nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
+gift_res = None
+if gift_files:
+    with st.spinner("满额赠品：判定、贴笔的标签…"):
+        _pdf, gift_res = gift_ui.run(output.getvalue(), gift_files, gift_camp, nvr)
+    output = io.BytesIO(_pdf)
 nvr.render()
 
 c1, c2 = st.columns(2)
+if gift_res is not None:
+    import gift_rules as G
+    c2.download_button("下载满额送笔核对表 Excel（每单一行）", data=G.to_excel(gift_res, gift_camp),
+                       file_name=f"满额赠品核对_{C.today()}.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="gp_xlsx")
 c1.download_button("下载标注后的 PDF", data=output.getvalue(),
                    file_name="packing_slip_annotated.pdf", mime="application/pdf", type="primary")
 c2.download_button("下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
