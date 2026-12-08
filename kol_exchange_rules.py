@@ -126,6 +126,7 @@ def read_table(df: pd.DataFrame) -> pd.DataFrame:
     df.columns = [str(c).lstrip("﻿").strip() for c in df.columns]
     c_h = find_col(df, "Handle")
     c_ship = "发货款式【旧】" if "发货款式【旧】" in df.columns else find_col(df, "发货款式")
+    c_ship2 = "发货款式" if "发货款式" in df.columns and c_ship != "发货款式" else None   # 旧列空时退回新列（同 inv_rules）
     need = {"达人Handle": c_h, "发货款式": c_ship, "原款式名称": find_col(df, "原款式名称")}
     miss = [k for k, v in need.items() if v is None]
     if miss:
@@ -138,7 +139,7 @@ def read_table(df: pd.DataFrame) -> pd.DataFrame:
         get = lambda k: txt(r[cols[k]]) if cols[k] else ""  # noqa: E731
         if not get("handle") and not get("ship") and not get("orig"):
             continue
-        rows.append(dict(row_no=i + 2, handle=get("handle"), h=norm_handle(get("handle")), ship=split_styles(get("ship")),
+        rows.append(dict(row_no=i + 2, handle=get("handle"), h=norm_handle(get("handle")), ship=split_styles(get("ship")) or (split_styles(r[c_ship2]) if c_ship2 else []),
                          size=get("size"), locs=parse_locations(get("loc")), orig=split_styles(get("orig")),
                          osize=get("osize"), t4_table=get("t4"), day=get("day"), oid=get("oid"), packed=get("packed")))
     return pd.DataFrame(rows)
@@ -157,7 +158,8 @@ def _page_meta(text: str):
         if "Tracking number:" in line:
             chars = re.sub(r"[^0-9A-Za-z]", "", line.split("Tracking number:", 1)[1])
             j = i + 1
-            while j < len(lines) and re.fullmatch(r"\d+", lines[j].strip()):
+            # 单号太长折行：下一行是纯数字，或 1–4 位字母数字（字母单号最后几位）
+            while j < len(lines) and re.fullmatch(r"\d+|[0-9A-Za-z]{1,4}", lines[j].strip()):
                 chars += lines[j].strip()
                 j += 1
             if len(chars) >= 4:
