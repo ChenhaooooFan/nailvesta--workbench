@@ -14,6 +14,8 @@ import json
 import queue
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -25,7 +27,8 @@ TABLES = {"runlog": "tblJTZeXcQCievGr", "metrics": "tblNtEQAUXD9lBZp",
           "files": "tblTRgH91rWhZ7S9", "settings": "tbl6tsvVMEXbt0Zw"}
 MAX_FILE = 20 * 1024 * 1024          # Lark 一次上传最大 20MB，再大的只存在本地
 
-_status = {"ok": None, "err": "", "at": 0.0, "queued": 0}
+_LA = ZoneInfo("America/Los_Angeles")
+_status = {"ok": None, "err": "", "at": 0.0, "queued": 0, "written": 0, "failed": 0}
 _tok = {"v": "", "exp": 0.0}
 _tok_lock = threading.Lock()
 _q: "queue.Queue" = queue.Queue()
@@ -46,7 +49,7 @@ def enabled() -> bool:
 
 
 def status() -> dict:
-    return dict(_status, queued=_q.qsize())
+    return dict(_status, queued=_q.unfinished_tasks + len(_parked))
 
 
 def _mark(ok: bool, err: str = ""):
@@ -77,6 +80,86 @@ def _url(table, suffix=""):
     return f"{op}/open-apis/bitable/v1/apps/{base_token()}/tables/{TABLES[table]}/records{suffix}"
 
 
+# ───────────────────────── 字段类型 ─────────────────────────
+# 12-08：存档表的列在 Lark 里不一定都是「文本」（比如「时间」可能是日期列、「核对项数」可能是数字列）。
+# 以前一律按文本 / 原样写，Lark 会拒收整条记录，而错误只记在后台，页面上看不到 → 存档其实一条都没写进去。
+# 现在写之前先读一次每张表的列类型，按类型转换；缺的列自动补一个文本列。
+_T_TEXT, _T_NUM, _T_DATE, _T_ATT = 1, 2, 5, 17
+_schema_cache = {}
+
+
+def _schema(table) -> dict:
+    """{列名: 类型编号}，每张表程序启动后读一次。"""
+    if table not in _schema_cache:
+        op, _ = nv_lark.domain()
+        out, page = {}, ""
+        while True:
+            params = {"page_size": 100}
+            if page:
+                params["page_token"] = page
+            j = nv_lark._check(requests.get(
+                f"{op}/open-apis/bitable/v1/apps/{base_token()}/tables/{TABLES[table]}/fields",
+                headers=_h(), params=params, timeout=30), "读数据存档的列")
+            d = j.get("data") or {}
+            out.update({it.get("field_name"): it.get("type") for it in d.get("items") or []})
+            if not d.get("has_more"):
+                break
+            page = d.get("page_token", "")
+        _schema_cache[table] = out
+    return _schema_cache[table]
+
+
+def _add_field(table, name, ftype):
+    op, _ = nv_lark.domain()
+    nv_lark._check(requests.post(
+        f"{op}/open-apis/bitable/v1/apps/{base_token()}/tables/{TABLES[table]}/fields", headers=_h(),
+        json={"field_name": name, "type": ftype}, timeout=30), f"在数据存档里加列「{name}」")
+    _schema_cache.setdefault(table, {})[name] = ftype
+
+
+def _to_ms(v):
+    if isinstance(v, (int, float)):
+        return int(v)
+    s = str(v).strip()
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_LA)
+    return int(dt.timestamp() * 1000)
+
+
+def _coerce(table, fields: dict) -> dict:
+    sch = _schema(table)
+    out = {}
+    for k, v in fields.items():
+        if k not in sch:
+            _add_field(table, k, _T_ATT if k == "文件" else _T_TEXT)
+        t = sch.get(k, _T_TEXT)
+        if v is None or v == "":
+            continue
+        if t == _T_ATT:
+            out[k] = v
+        elif t == _T_NUM:
+            out[k] = float(v)
+        elif t == _T_DATE:
+            out[k] = _to_ms(v)
+        elif t == 7:            # 复选框
+            out[k] = bool(v)
+        else:
+            out[k] = str(v)
+    return out
+
+
+def _norm(v):
+    """读回来的值统一成字符串：日期列（毫秒数）→ 洛杉矶时间 ISO；数字 → 去掉 .0。"""
+    if isinstance(v, bool):
+        return str(v)
+    if isinstance(v, (int, float)):
+        if v > 10 ** 11:        # 毫秒时间戳
+            return datetime.fromtimestamp(v / 1000, _LA).isoformat(timespec="seconds")
+        return str(int(v)) if float(v).is_integer() else str(v)
+    return v
+
+
 def _txt(v) -> str:
     """多行文本字段：接口有时回字符串，有时回 [{text: …}] 片段。"""
     if v is None:
@@ -105,17 +188,20 @@ def _list(table, day=None):
             params.pop("page_token", None)
             continue
         d = j.get("data") or {}
-        out += [it.get("fields") or {} for it in d.get("items") or []]
+        out += [{k: _norm(v) for k, v in (it.get("fields") or {}).items()} for it in d.get("items") or []]
         if not d.get("has_more"):
             break
         page = d.get("page_token", "")
     if day:
-        out = [f for f in out if _txt(f.get("日期")) == day]
+        out = [f for f in out if _txt(f.get("日期"))[:10] == day]
     return out
 
 
 def _create(table, fields):
-    nv_lark._check(requests.post(_url(table), headers=_h(), json={"fields": fields}, timeout=30), "写数据存档")
+    j = nv_lark._check(requests.post(_url(table), headers=_h(), json={"fields": _coerce(table, fields)}, timeout=30),
+                       "写数据存档")
+    _status["written"] += 1
+    return ((j.get("data") or {}).get("record") or {}).get("record_id", "")
 
 
 def _upload(name, raw) -> str:
@@ -136,17 +222,31 @@ def _download(file_token) -> bytes:
 
 
 # ───────────────────────── 后台写入 ─────────────────────────
+_parked = []          # 连试几次都写不进去的，先放一边，不挡后面的；每 5 分钟整批再试
+
+
 def _run():
+    # 写不进去不再三次就扔掉：同一条连试 5 次还不行就先放一边（不挡后面的写入），每 5 分钟再试一轮，
+    # 程序不重启就不会丢；错误和没写进去的条数显示在「设置」页「数据存档」那一行。
     while True:
-        job = _q.get()
-        for attempt in range(3):
+        try:
+            job = _q.get(timeout=300)
+        except queue.Empty:
+            while _parked:
+                _q.put(_parked.pop(0))
+            continue
+        for attempt in range(5):
             try:
                 job()
                 _mark(True)
                 break
             except Exception as e:  # noqa: BLE001
                 _mark(False, str(e)[:300])
-                time.sleep(2 * (attempt + 1))
+                _status["failed"] += 1
+                _schema_cache.clear()          # 万一有人改了表的列，下次重读
+                time.sleep(3 * (attempt + 1))
+        else:
+            _parked.append(job)
         _q.task_done()
 
 
@@ -225,7 +325,6 @@ def load_metrics(days):
 
 def load_files(day):
     """今天存过的文件（含文件内容）。返回 [dict(kind,name,raw,md5,at,day,who,source,meta)]，按时间先后。"""
-    from datetime import datetime
     out, seen = [], set()
     for f in _list("files", day):
         att = f.get("文件") or []
@@ -235,7 +334,7 @@ def load_files(day):
         try:
             raw = _download(att[0]["file_token"])
             out.append({"kind": _txt(f.get("类型")), "name": _txt(f.get("文件名")), "raw": raw, "md5": md5,
-                        "at": datetime.fromisoformat(_txt(f.get("时间"))), "day": day, "who": _txt(f.get("谁")),
+                        "at": _dt(_txt(f.get("时间"))), "day": day, "who": _txt(f.get("谁")),
                         "source": _txt(f.get("来源")), "meta": json.loads(_txt(f.get("附加信息")) or "{}")})
             seen.add(md5)
         except Exception as e:  # noqa: BLE001
@@ -248,10 +347,37 @@ def load_settings():
     out = {}
     for f in _list("settings"):
         try:
-            out[_txt(f.get("键"))] = json.loads(_txt(f.get("值")))
+            k = _txt(f.get("键"))
+            if not k.startswith("_"):
+                out[k] = json.loads(_txt(f.get("值")))
         except Exception:  # noqa: BLE001
             pass
     return out
+
+
+def _dt(s):
+    dt = datetime.fromisoformat(s)
+    return dt if dt.tzinfo else dt.replace(tzinfo=_LA)
+
+
+_probe = {"at": 0.0, "ok": False, "err": ""}
+
+
+def _write_probe():
+    """真写一条、再读回来，确认写得进去（以前只试了读，读得到就显示「已连上」，其实写不进去）。
+    每个程序进程最多 10 分钟试一次，写在 settings 表，键以 _ 开头，读设置时会跳过。"""
+    if time.time() - _probe["at"] < 600:
+        return _probe["ok"], _probe["err"]
+    try:
+        stamp = datetime.now(_LA).isoformat(timespec="seconds")
+        _create("settings", {"键": "_写入测试", "值": json.dumps(stamp)})
+        got = [f for f in _list("settings") if _txt(f.get("键")) == "_写入测试" and stamp in _txt(f.get("值"))]
+        if not got:
+            raise nv_lark.LarkError("写进去以后读不回来")
+        _probe.update(at=time.time(), ok=True, err="")
+    except Exception as e:  # noqa: BLE001
+        _probe.update(at=time.time(), ok=False, err=str(e)[:300])
+    return _probe["ok"], _probe["err"]
 
 
 def check():
@@ -260,6 +386,13 @@ def check():
         return False, "Secrets 里没有 LARK_APP_ID / LARK_APP_SECRET，只能存在服务器上（重启会丢）"
     try:
         _list("settings")
-        return True, "已连上 Lark「NailVesta 中台工作台 · 数据存档」，重启不会丢"
     except Exception as e:  # noqa: BLE001
         return False, f"连不上数据存档：{e}。如果 Secrets 里的 Lark 应用不是建表的那个，要在 Lark 里把它加为表格协作者（可编辑）。"
+    ok, err = _write_probe()
+    if not ok:
+        return False, f"读得到但写不进数据存档：{err}"
+    st_ = status()
+    if st_["queued"]:
+        return False, (f"有 {st_['queued']} 条还没写进 Lark，正在重试（现在重启会丢这些）。"
+                       f"最近的错误：{st_['err'] or '无'}")
+    return True, f"已连上 Lark「NailVesta 中台工作台 · 数据存档」，写入测试通过，本次启动后已写入 {st_['written']} 条，重启不会丢"
