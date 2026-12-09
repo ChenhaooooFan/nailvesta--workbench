@@ -59,6 +59,7 @@ PAGES = [
     P("apps/shop_stock.py", "③ 独立站库存上传", "shop-stock"),
     P("apps/new_sku.py", "新款拣货程序更新", "new-sku"),
     P("apps/link_sort.py", "链接排序", "link-sort"),
+    P("apps/promo_check.py", "促销巡检", "promo-check"),
     P("pages_runlog.py", "运行记录", "runlog"),
     P("pages_settings.py", "设置", "settings"),
 ]
