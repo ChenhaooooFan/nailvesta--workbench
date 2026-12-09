@@ -103,6 +103,12 @@ def test_dreamwear_dedupe_and_authorization():
     assert r.table.iloc[50]["原销量名次"] == 51
 
 
+def test_duplicate_catalog_row_used_once():
+    cat = catalog([("NAA001", "A", "长方/Square", "主推中", "2026/01/01", ""),
+                   ("NAA001", "A again", "长方/Square", "主推中", "2026/01/01", "")])
+    assert [s.name for s in cat.styles] == ["A"] and len(cat.issues) == 1
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

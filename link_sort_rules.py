@@ -175,6 +175,8 @@ def load_catalog(df: pd.DataFrame) -> Catalog:
         if dup:
             issues.append({"图册行": st_.row, "款式": name,
                            "问题": f"SKU {dup[0]} 和第 {by_prefix[dup[0]].row} 行（{by_prefix[dup[0]].name}）重复，用前一行"})
+        if st_.key in by_prefix:
+            continue                                  # 同一个款号出现两次：只用前一行，后一行不参加排名
         styles.append(st_)
         by_key.setdefault(st_.key, st_)
         for p in skus:

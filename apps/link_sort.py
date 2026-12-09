@@ -104,7 +104,10 @@ with tabs[1]:
     c1, c2 = st.columns([1, 2])
     auth = c1.checkbox("本次已授权：不足 100 款时从销量第 51 名起补足", key="ls_dw_auth")
     who = c2.text_input("授权人", key="ls_dw_who", disabled=not auth)
-    results["Dreamwear"] = L.dreamwear(catalog, orders, today, authorized=auth, approver=who)
+    if auth and not who.strip():
+        st.warning("填上授权人才会补足。")
+    results["Dreamwear"] = L.dreamwear(catalog, orders, today, authorized=bool(auth and who.strip()),
+                                       approver=who.strip())
     show(results["Dreamwear"], "dw")
 
 with tabs[2]:
