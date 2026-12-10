@@ -50,7 +50,7 @@ def get_cjk_font_path() -> str:
 CJK_FONT_PATH = get_cjk_font_path()
 
 YELLOW = (255, 243, 51)     # 赠品（三项全对上 → 喷黄）
-ORANGE = (255, 178, 90)     # 未喷黄、需要人工核对的提醒
+ORANGE = (255, 110, 110)    # 未喷黄、需要人工核对的提醒（12-10 起改红色，跟 Bundle 的深橘色分开）
 DEEP_ORANGE = (255, 120, 0)  # 12-10：Bundle 链接赠品（固定赠品 + 随机赠送一款），跟 B4 表的黄色区分开
 PEN_BLUE = (176, 217, 255)   # 12-10：满额送卸甲笔（跟所有赠品放在同一块里，排最前）
 
@@ -295,6 +295,11 @@ gift_plan = None
 if gift_files:                      # 满额送笔：先判定（标签稍后跟其它赠品一起贴）
     with st.spinner("满额赠品：判定…"):
         gift_plan = gift_ui.plan(pdf_bytes, gift_files, gift_camp, nvr)
+
+if gift_plan:                       # 送了几支笔 → 存一份记录，「B 链库存扣减」页据此扣卸甲笔库存
+    import gift_rules as _G0
+    C.put_file(_G0.PEN_KIND, f"满额送笔_{C.now_la():%H%M%S}.csv", _G0.pen_record(gift_plan["slip"], gift_plan["dec"]),
+               source="B4 页判定")
 
 with st.spinner("正在匹配并标注..."):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
