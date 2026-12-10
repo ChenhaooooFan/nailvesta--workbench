@@ -410,6 +410,18 @@ with st.spinner("正在匹配并标注..."):
                 page_items.setdefault(o["stamp_page"], []).append(
                     ("未标赠品·请核对：这单有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
 
+        # 读不到 Order ID 的页：B4 匹配不了，但 bundle 只看 Seller SKU，照样标在这一页上，并提醒人工看
+        bundle_noid = []
+        for pno in pages_no_oid:
+            hits = BR.scan_page(pl_pages[pno - 1])
+            if hits:
+                bundle_noid.append((pno, hits))
+                page_items.setdefault(pno - 1, []).extend((t, YELLOW) for t in BR.gift_lines(hits))
+            elif BR.mentions_bundle(pl_pages[pno - 1]):
+                bundle_noid.append((pno, []))
+                page_items.setdefault(pno - 1, []).append(
+                    ("未标赠品·请核对：这页有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
+
         # 贴标签（黄色赠品在前，橙色提醒在后）
         for page_idx, items in page_items.items():
             items = sorted(items, key=lambda x: x[1] != YELLOW)
@@ -460,6 +472,12 @@ if pages_no_oid:
               detail=pd.DataFrame({"slip页码": pages_no_oid}),
               fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
 
+if bundle_noid:
+    nvr.check(f"Bundle：slip 有 {len(bundle_noid)} 页读不到 Order ID，但上面有 Bundle 商品",
+              "赠品已按这一页的卖家 SKU 标上（读不到卖家 SKU 的贴了橙色提醒），但订单对不上，页面可能不完整。", level="bad",
+              detail=pd.DataFrame([{"slip页码": pno, "读到的 bundle": "、".join(h["info"]["seller_sku"] for h in hs) or "（没认出来）"}
+                                   for pno, hs in bundle_noid]),
+              fix="打开这几页确认赠品标得对；这页如果是上一单的续页，赠品可能标重了，手动改。")
 if bundle_unread:
     nvr.check(f"Bundle：{len(bundle_unread)} 单商品名写着 BUNDLE，但卖家 SKU 没认出来 → 没标赠品",
               "可能是 TikTok 上的卖家 SKU 写法和对照表不一样，或这页版面不一样。slip 对应页已贴橙色提醒。", level="bad",
