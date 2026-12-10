@@ -15,6 +15,7 @@ import urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 from nv_report import Report
+import bundle_rules as BR
 
 # ── Locate a CJK-capable TTF/TTC font ───────────────────────────────────────
 @st.cache_resource(show_spinner="加载字体中…")
@@ -392,6 +393,15 @@ with st.spinner("正在匹配并标注..."):
                 rec["状态"] = "➖ 本批 slip 里没有这单"
             report.append(rec)
 
+        # 12-10：Bundle 链接（Xmas / Cute / Classic）固定赠品 + 随机赠送一款。只看 slip 上的 Seller SKU，
+        #   跟 B4 表无关；slip 上没有 bundle SKU 时什么都不加。规则在 bundle_rules.py（活动结束后可整个删掉）。
+        bundle_orders = []
+        for o in orders.values():
+            hits = [h for p in o["pages"] for h in BR.scan_page(pl_pages[p])]
+            if hits:
+                bundle_orders.append((o, hits))
+                page_items.setdefault(o["stamp_page"], []).extend((t, YELLOW) for t in BR.gift_lines(hits))
+
         # 贴标签（黄色赠品在前，橙色提醒在后）
         for page_idx, items in page_items.items():
             items = sorted(items, key=lambda x: x[1] != YELLOW)
@@ -442,6 +452,18 @@ if pages_no_oid:
               detail=pd.DataFrame({"slip页码": pages_no_oid}),
               fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
 
+if bundle_orders:
+    _fb = [(o, h) for o, hs in bundle_orders for h in hs if h["how"] != "版面"]
+    if _fb:
+        nvr.check(f"Bundle：{len(_fb)} 行是按整页文字找到的，件数没读到、按 1 件标了",
+                  "slip 版面和平时不一样，Seller SKU 那一列没定位到。", level="warn",
+                  detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "卖家SKU": h["info"]["seller_sku"]} for o, h in _fb]),
+                  fix="看这几页的数量，件数不是 1 的手动改。")
+    nvr.done("Bundle 赠品已标注", f"{len(bundle_orders)} 单：每单 1 条「固定赠品」+ 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
+             detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "链接": h["info"]["link"],
+                                   "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
+                                   "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}
+                                  for o, hs in bundle_orders for h in hs]))
 nvr.done("已喷黄", f"{int(n_ok)} 条赠品")
 nvr.done("slip", f"{len(pl_pages)} 页 / {len(orders)} 单")
 if highlighted_qty:

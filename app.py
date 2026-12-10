@@ -55,6 +55,7 @@ PAGES = [
     P("apps/waterlabel.py", "水单", "waterlabel"),
     P("apps/inventory_center.py", "① 库存扣减中心", "inventory"),
     P("apps/bchain_stock.py", "B 链库存扣减", "bchain"),
+    P("apps/bundle_stock.py", "Bundle 库存扣减", "bundle-stock"),
     P("apps/tk_stock.py", "② TK 后台库存上传", "tk-stock"),
     P("apps/shop_stock.py", "③ 独立站库存上传", "shop-stock"),
     P("apps/new_sku.py", "新款拣货程序更新", "new-sku"),

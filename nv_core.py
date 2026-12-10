@@ -37,7 +37,7 @@ def today() -> str:
 # users = 会用到这份文件的页面（页面标题）
 FILE_KINDS = {
     "TikTok List": dict(short="TikTok List PDF", how="TikTok 后台 → 订单 → 打印 Picking List",
-                        users=["TK 拣货单", "① 库存扣减中心"]),
+                        users=["TK 拣货单", "① 库存扣减中心", "Bundle 库存扣减"]),
     "TikTok Slip": dict(short="TikTok Packing Slip PDF", how="TikTok 后台 → 订单 → 打印 Packing Slip",
                         users=["B4 赠品标注"]),
     "TikTok 订单表": dict(short="TikTok 订单表", how="TikTok 后台 → 订单 → 导出 All orders（CSV / XLSX）",
@@ -98,6 +98,9 @@ PAGE_META = {
                                          "达人换货统计表", "其它出库扣减", "未发出包裹信息记录表", "退货入库明细"],
                     tools=["B链库存扣减"], makes="B 链核算后库存（自动交给 ②）",
                     tip="和 ① 用同一批文件，只多传一份 B 链库存表。"),
+    "Bundle 库存扣减": dict(section="Bundle 链接（限时）", needs=["核算后库存|库存表", "TikTok List"], tools=["Bundle库存扣减"],
+                       makes="核算后库存（① 的结果再扣 Bundle，自动交给 ② ③）",
+                       tip="只在 Bundle 链接在售期间用。先做 ①，再做这页；之后如果重新跑了 ①，要回来再点一次。"),
     "② TK 后台库存上传": dict(section="库存", needs=["核算后库存|库存表", "B链核算后库存|B链库存表", "TikTok 库存模板"],
                         tools=["TK库存上传"], makes="TikTok 模板的库存列（美甲 + B 链）"),
     "③ 独立站库存上传": dict(section="库存", needs=["核算后库存|库存表", "Shopify 库存导出"], tools=["独立站库存上传"],
@@ -306,7 +309,7 @@ hr {border-color:var(--nv-line2) !important;}
 NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/format_list_bulleted:", "B4 赠品标注": ":material/redeem:",
             "达人换货标注": ":material/swap_horiz:",
             "独立站拣货单": ":material/shopping_bag:", "水单": ":material/water_drop:", "① 库存扣减中心": ":material/inventory_2:",
-            "B 链库存扣减": ":material/home_repair_service:", "② TK 后台库存上传": ":material/cloud_upload:",
+            "B 链库存扣减": ":material/home_repair_service:", "Bundle 库存扣减": ":material/redeem:", "② TK 后台库存上传": ":material/cloud_upload:",
             "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:", "链接排序": ":material/sort:", "促销巡检": ":material/sell:",
             "运行记录": ":material/history:", "设置": ":material/settings:"}
 NAV_GROUPS = [("订单履约", STEP_ORDER[:5]), ("库存", STEP_ORDER[5:])]
@@ -723,8 +726,8 @@ def sidebar(pages, current):
                         css.append(f".st-key-nvnav_{k} a{{color:var(--nv-smuted) !important}}")
                 link(t, k, sub)
         st.markdown("<div class='nv-sdiv'></div>", unsafe_allow_html=True)
-        for t in ("新款拣货程序更新", "链接排序", "促销巡检", "运行记录", "设置"):
-            link(t, {"新款拣货程序更新": "new", "链接排序": "sort", "促销巡检": "promo", "运行记录": "log", "设置": "set"}[t])
+        for t in ("Bundle 库存扣减", "新款拣货程序更新", "链接排序", "促销巡检", "运行记录", "设置"):
+            link(t, {"Bundle 库存扣减": "bundle", "新款拣货程序更新": "new", "链接排序": "sort", "促销巡检": "promo", "运行记录": "log", "设置": "set"}[t])
         st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
 
 
