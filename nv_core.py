@@ -637,7 +637,7 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
             if k == "核算后库存":
                 msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
                 if cands[pick]["meta"].get("bundle"):
-                    msg = "用 ① 算好的结果，<b>已经扣过 Bundle</b>。粘回 Lark 的是「Bundle 库存扣减」页那一列。"
+                    msg = "用 ① 算好的结果，<b>已经扣过 Bundle</b>（① 页一键复制的就是这一份）。"
             if k == "B链核算后库存":
                 msg = "用「B 链库存扣减」刚算好的结果。<b>记得也把它粘回 Lark 的 B 链库存表</b>。"
             hint(msg)

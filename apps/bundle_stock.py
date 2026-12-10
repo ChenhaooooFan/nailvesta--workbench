@@ -29,7 +29,7 @@ def _parse_tk(raw: bytes):
 
 C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链接（卖家 SKU 如 <b>Xmas A-S、Cute B-M、Classic C-L</b>）。"
        "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。"
-       "<b>不用记先后顺序</b>：① 的库存和 TikTok List 都在今日文件里时，程序会自动算好含 Bundle 的库存（② ③ 直接用）；这页用来看明细、复制要粘回 Lark 的那一列。")
+       "<b>不用记先后顺序</b>：① 的库存和 TikTok List 都在今日文件里时，程序会自动算好含 Bundle 的库存（② ③ 直接用，① 页一键复制的也是它）；这页用来看 Bundle 的明细。")
 
 # ───────────────────────── 1. 文件 ─────────────────────────
 st.markdown("<div class='nv-flabel'>TikTok List（和 ① 用同一批，勾上的都会算）</div>", unsafe_allow_html=True)
@@ -172,8 +172,8 @@ with REPORT_SLOT:
                     (f"{n_rand}", "个随机赠品要另扣", "warn" if n_rand else "ok")])
             if from_step1:
                 C.action_card(f"把核算后库存粘回 Lark（{len(inv_df)} 行）",
-                              "这一列 = ① 的结果再扣 Bundle，<b>粘这一列，不要粘 ① 页面上的那一列</b>（已经粘过 ① 的话，粘这一列覆盖）。"
-                              "<br>已经自动交给 ② ③。之后重新跑 ① 也没关系，程序会自动重新套上 Bundle，回这页再复制一次最新的就行。")
+                              "这一列 = ① 的结果再扣 Bundle，和 ① 页面一键复制的那一列<b>是同一份</b>，粘哪边都行。"
+                              "<br>已经自动交给 ② ③。之后重新跑 ① 也没关系，程序会自动重新套上 Bundle。")
                 b1, b2 = st.columns([1.2, 1.2], vertical_alignment="center")
                 with b1:
                     C.copy_button(col_text, f"复制核算后库存（{len(inv_df)} 行）", key="bd", primary=True)

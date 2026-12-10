@@ -197,17 +197,16 @@ no_sku = moves[~moves["SKU"].isin(inv.skus)] if len(moves) else moves
 if len(no_sku):
     nvr.check("这些 SKU 库存表里没有这一行 → 没加减", detail=no_sku, fix="库存表补上这个 SKU 后重跑。")
 
-# 12-10 Bundle 提醒（只是提示，不参与计算）：List 里有 Bundle 订单时，① 这一列不含它们的扣减
+# 12-10 Bundle：List 里有 Bundle 订单时，一键复制的那一列用「① 的结果 + Bundle 扣减」（① 自己的计算一点没动，见下面 _col_text）
+_bm, _bo, _bu = [], [], []
 try:
     import bundle_rules as _BR
     _bm, _bo, _bu = _BR.moves_from_lists([e for e in chosen if e["kind"] == "TikTok List"])
-    if _bo or _bu:
-        nvr.check(f"今天有 {sum(o['件数'] for o in _bo)} 个 Bundle 订单：① 这一列<b>不含</b> Bundle 的扣减",
-                  "Bundle 在「Bundle 库存扣减」页单独扣（程序已自动算好含 Bundle 的库存，② ③ 会直接用）。"
-                  "粘回 Lark 时请用那一页的那一列，不要粘这页的。", level="bad",
-                  fix="去「Bundle 库存扣减」页，复制「核算后库存」那一列粘回 Lark。")
 except Exception:  # noqa: BLE001
-    pass
+    _BR = None
+if _bu:
+    nvr.check(f"{len(_bu)} 行看起来是 Bundle，但认不出卖家 SKU → Bundle 没扣", "请去「Bundle 库存扣减」页看明细。", level="bad",
+              detail=pd.DataFrame(_bu), fix="确认 TikTok 上的卖家 SKU 写法，或告诉管程序的人。")
 
 n_add, n_sub = int(inv_out["加回"].sum()), int(inv_out["扣减"].sum())
 nvr.done(f"核算完成：{T:%m/%d}　加回 {n_add} 件　扣减 {n_sub} 件　涉及 {int((net != 0).sum())} 个 SKU",
@@ -224,10 +223,26 @@ relay_ok = T == la_today and not nvr.blocked and len(inv_out) == len(inv_df)
 if relay_ok:
     _out = inv_df.copy()
     _out["当前库存"] = ["" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"]]
-    C.put_file("核算后库存", f"①核算后库存_{T:%m%d}.csv", _out.to_csv(index=False).encode("utf-8-sig"),
-               source="① 算好的")
+    _base = C.put_file("核算后库存", f"①核算后库存_{T:%m%d}.csv", _out.to_csv(index=False).encode("utf-8-sig"),
+                       source="① 算好的")
 
 _col_text = "\n".join("" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"])
+_n_bundle = sum(o["件数"] for o in _bo)
+if _bm and _BR is not None:                  # 有 Bundle：一键复制 = ① 的结果再扣 Bundle（和 ② ③ 用的是同一份）
+    try:
+        _o2 = inv_df.copy()
+        _o2["当前库存"] = ["" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"]]
+        _with, _ = _BR.apply_to_inventory(_o2, _bm)
+        if _with is not None:
+            _col_text = "\n".join(_with["当前库存"].astype(str))
+            if relay_ok:
+                _BR.relay(C, _base, _bm)
+        else:
+            _n_bundle = 0
+            nvr.check("有 Bundle 订单，但库存表里有重复的 SKU → 复制的这一列不含 Bundle", level="bad")
+    except Exception as _ex:  # noqa: BLE001
+        _n_bundle = 0
+        nvr.check("有 Bundle 订单，但 Bundle 扣减出错 → 复制的这一列不含 Bundle", f"{type(_ex).__name__}: {_ex}", level="bad")
 _n_neg = int((inv_out["核算后"] < 0).sum())
 _n_chg = int((net != 0).sum())
 
@@ -242,6 +257,7 @@ with REPORT_SLOT:
                     (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
             C.action_card(f"把核算后库存粘回 Lark（{len(inv_out)} 行）",
                           "复制下面这一列，粘到 Lark 库存表的「当前库存」列第一行，<b>顺序和库存表一致</b>。"
+                          + (f"<br>今天有 <b>{_n_bundle} 个 Bundle</b>，这一列已经<b>含 Bundle 的扣减</b>（明细在「Bundle 库存扣减」页）。" if _n_bundle else "")
                           + ("<br>已经自动交给 ② TK 后台库存上传、③ 独立站库存上传，那两页直接用，不用再导出库存表。"
                              if relay_ok else
                              ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ② ③。" if T != la_today else "")))
