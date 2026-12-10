@@ -51,6 +51,8 @@ CJK_FONT_PATH = get_cjk_font_path()
 
 YELLOW = (255, 243, 51)     # 赠品（三项全对上 → 喷黄）
 ORANGE = (255, 178, 90)     # 未喷黄、需要人工核对的提醒
+DEEP_ORANGE = (255, 120, 0)  # 12-10：Bundle 链接赠品（固定赠品 + 随机赠送一款），跟 B4 表的黄色区分开
+PEN_BLUE = (176, 217, 255)   # 12-10：满额送卸甲笔（跟所有赠品放在同一块里，排最前）
 
 
 def _font(px: int):
@@ -168,7 +170,7 @@ with col2:
 C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
 # 12-10：Bundle 固定赠品要写库位 → 读产品图册（和 TK 拣货单用同一份；今天传过就自动带过来）
 catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
-import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加，贴在同一份 PDF 右上角）
+import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加；12-10 起标签跟其它赠品放在同一块里）
 gift_files, gift_camp = gift_ui.inputs()
 
 if not (pdf_file and csv_file):
@@ -288,6 +290,12 @@ def find_qty_highlight_rects(page):
 
 
 # ── Match & annotate ────────────────────────────────────────────────────────
+nvr = Report("B4赠品标注")
+gift_plan = None
+if gift_files:                      # 满额送笔：先判定（标签稍后跟其它赠品一起贴）
+    with st.spinner("满额赠品：判定…"):
+        gift_plan = gift_ui.plan(pdf_bytes, gift_files, gift_camp, nvr)
+
 with st.spinner("正在匹配并标注..."):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     highlighted_qty = 0
@@ -412,7 +420,7 @@ with st.spinner("正在匹配并标注..."):
             hits = [h for hs in page_hits.values() for h in hs]
             if hits:
                 bundle_orders.append((o, hits))
-                page_items.setdefault(o["stamp_page"], []).extend((t, YELLOW) for t in BR.gift_lines(hits, bundle_locs))
+                page_items.setdefault(o["stamp_page"], []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
                 if sum(1 for hs in page_hits.values() if hs) > 1:
                     bundle_multi.append(o)
             elif any(BR.mentions_bundle(pl_pages[p]) for p in o["pages"]):
@@ -427,15 +435,24 @@ with st.spinner("正在匹配并标注..."):
             hits = BR.scan_page(pl_pages[pno - 1])
             if hits:
                 bundle_noid.append((pno, hits))
-                page_items.setdefault(pno - 1, []).extend((t, YELLOW) for t in BR.gift_lines(hits, bundle_locs))
+                page_items.setdefault(pno - 1, []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
             elif BR.mentions_bundle(pl_pages[pno - 1]):
                 bundle_noid.append((pno, []))
                 page_items.setdefault(pno - 1, []).append(
                     ("未标赠品·请核对：这页有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
 
-        # 贴标签（黄色赠品在前，橙色提醒在后）
+        # 满额送笔：标签放进同一块里（蓝色），贴在各订单的赠品页上
+        if gift_plan:
+            import gift_rules as _G
+            for _oid, _d in gift_plan["dec"].items():
+                if _d.label and _oid in orders:
+                    page_items.setdefault(orders[_oid]["stamp_page"], []).append(
+                        (_d.label, PEN_BLUE if _d.verdict == _G.SEND else ORANGE))
+
+        # 贴标签（顺序：蓝=满额笔 → 黄=B4 表赠品 → 深橘=Bundle 赠品 → 浅橙=请核对）
+        _rank = {PEN_BLUE: 0, YELLOW: 1, DEEP_ORANGE: 2, ORANGE: 3}
         for page_idx, items in page_items.items():
-            items = sorted(items, key=lambda x: x[1] != YELLOW)
+            items = sorted(items, key=lambda x: _rank.get(x[1], 9))
             stamp_block(doc[page_idx], pl_pages[page_idx], items)
 
     output = io.BytesIO()
@@ -458,7 +475,6 @@ def _rows(prefix):
     return rep[rep["状态"].str.startswith(prefix)][show_cols].reset_index(drop=True) if len(rep) else _empty
 
 
-nvr = Report("B4赠品标注")
 if n_sci_oid:
     nvr.stop(f"B4 表里 {n_sci_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
              "这份 CSV 被 Excel 打开保存过，订单号末尾已经丢了，这些行的 Order ID 永远对不上 → 不会喷黄。",
@@ -540,11 +556,7 @@ if n_none:
     nvr.info(f"B4 表里有、但本批 slip 里没有的：{int(n_none)} 条", "多半是之前批次的记录。", detail=_rows("➖"))
 if n_dedup:
     nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
-gift_res = None
-if gift_files:
-    with st.spinner("满额赠品：判定、贴笔的标签…"):
-        _pdf, gift_res = gift_ui.run(output.getvalue(), gift_files, gift_camp, nvr)
-    output = io.BytesIO(_pdf)
+gift_res = gift_plan["res"] if gift_plan else None
 nvr.render()
 
 c1, c2 = st.columns(2)
@@ -570,8 +582,12 @@ if page_items:
         items = page_items[page_idx]
         has_warn = any(c == ORANGE for _, c in items)
         tags = []
+        if any(c == PEN_BLUE for _, c in items):
+            tags.append("🖊 满额送笔")
         if any(c == YELLOW for _, c in items):
             tags.append("🎁 已喷黄")
+        if any(c == DEEP_ORANGE for _, c in items):
+            tags.append("🎄 Bundle 赠品")
         if has_warn:
             tags.append("⚠️ 需核对")
         if page_idx in qty_pages:
