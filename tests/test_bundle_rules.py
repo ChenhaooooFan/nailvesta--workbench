@@ -88,6 +88,70 @@ def test_slip_scan():
     assert not bad, bad
 
 
+def _plumb(pdf, i=0):
+    import pdfplumber
+    with pdfplumber.open(io.BytesIO(pdf)) as p:
+        return p.pages[i]
+
+
+def _edit(fn):
+    import fitz
+    doc = fitz.open(os.path.join(SAMPLES, "tk_slip.pdf"))
+    page = doc[0]
+    fn(page)
+    return doc.tobytes()
+
+
+def test_slip_edge_cases():
+    if not os.path.exists(os.path.join(SAMPLES, "tk_slip.pdf")):
+        return
+
+    def mixed(page):                    # 第 1 行普通款 NOF067-S，再加两行 bundle（一行 qty 2、一行 qty 1，大小写 / 空格不同）
+        page.insert_text((156, 113), "cute c-m", fontsize=6)
+        page.insert_text((276, 113), "2", fontsize=6)
+        page.insert_text((156, 125), "Classic", fontsize=6)
+        page.insert_text((156, 132), "D-L", fontsize=6)
+        page.insert_text((276, 125), "1", fontsize=6)
+    hits = BR.scan_page(_plumb(_edit(mixed)))
+    got = sorted((h["info"]["seller_sku"], h["qty"]) for h in hits)
+    assert got == [("Classic D-L", 1), ("Cute C-M", 2)], got          # 普通款不误标
+
+    # 同一个 bundle 在两行（不同订单合并成一行时 TikTok 会写在一行；这里是分两行）→ 两条都要有
+    def twice(page):
+        page.insert_text((156, 113), "Xmas A-S", fontsize=6)
+        page.insert_text((276, 113), "1", fontsize=6)
+        page.insert_text((156, 125), "Xmas A-S", fontsize=6)
+        page.insert_text((276, 125), "1", fontsize=6)
+    assert len(BR.scan_page(_plumb(_edit(twice)))) == 2
+
+    # 表头不见了（版面不一样）：退回整页文字，数量按 1，并标记 how != 版面
+    def no_header(page):
+        for w in ("Seller", "Qty"):
+            for r in page.search_for(w):
+                page.add_redact_annot(r)
+        page.apply_redactions()
+        page.insert_text((156, 113), "Xmas", fontsize=6)
+        page.insert_text((156, 120), "B-M", fontsize=6)
+    hits = BR.scan_page(_plumb(_edit(no_header)))
+    assert len(hits) == 1 and hits[0]["info"]["seller_sku"] == "Xmas B-M" and hits[0]["how"] != "版面", hits
+
+    # 商品名写着 BUNDLE 但卖家 SKU 对照表里没有 → scan 读不到，mentions_bundle 要报
+    def unknown(page):
+        page.insert_text((11, 160), "NailVesta CUTE BUNDLE COLLECTION", fontsize=6)
+        page.insert_text((156, 113), "Cute Z-S", fontsize=6)
+        page.insert_text((276, 113), "1", fontsize=6)
+    pg = _plumb(_edit(unknown))
+    assert BR.scan_page(pg) == [] and BR.mentions_bundle(pg)
+    assert not BR.mentions_bundle(_plumb(_edit(lambda p: None)))
+
+
+def test_list_unknown_by_name():
+    rows = [{"页码": 1, "商品": "NailVesta CUTE BUNDLE COLLECTION – 100%", "款式(SKU列)": "", "Seller SKU": "SKU-123", "数量": 1, "订单号": ["1"]},
+            {"页码": 1, "商品": "NailVesta ACAI BLOOM", "款式(SKU列)": "", "Seller SKU": "NOF027-M", "数量": 1, "订单号": ["2"]}]
+    moves, orders, unknown = BR.expand_list_rows(rows)
+    assert not moves and len(unknown) == 1 and unknown[0]["Seller SKU"] == "SKU-123"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -74,7 +74,8 @@ def expand_list_rows(rows: List[dict], fname: str = "") -> Tuple[List[dict], Lis
         src = f"{fname} 第{row['页码']}页" if fname else f"第{row['页码']}页"
         oids = ",".join(row["订单号"])
         if info is None:
-            if looks_like_bundle(seller):
+            # 卖家 SKU 认不出，但商品名写着 BUNDLE：宁可多报也不能默默漏扣
+            if looks_like_bundle(seller) or "BUNDLE" in str(row.get("商品", "")).upper():
                 unknown.append({"来源": src, "订单号": oids, "Seller SKU": seller, "数量": row["数量"]})
             continue
         qty = int(row["数量"])
@@ -139,11 +140,26 @@ def scan_page(pl_page) -> List[dict]:
                 hits.append({"info": info, "qty": int(q["text"]), "how": "版面"})
         if hits:
             return hits
-    # 退路：整页文字里找（折行会被拼回来；数量读不到，按 1 算）
-    flat = _norm((pl_page.extract_text() or "").replace("\n", ""))
-    for m in _FIND.finditer(flat):
-        hits.append({"info": SELLER[m.group(1)], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+    # 退路（表头没认出来时）：逐词找。「Xmas A-S」同一行连着写，或折行成「Xmas」/「A-S」（下一行同一列）都拼得回来；
+    # 数量读不到，按 1 算并标记，让人去看
+    for w in words:
+        if not re.match(r"(?i)^(xmas|cute|classic)", w["text"]):
+            continue
+        if _norm(w["text"]) in SELLER:
+            hits.append({"info": SELLER[_norm(w["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+            continue
+        for v in words:
+            same_line = abs(v["top"] - w["top"]) < 2 and 0 < v["x0"] - w["x1"] < 8
+            wrapped = abs(v["x0"] - w["x0"]) < 6 and 0 < v["top"] - w["top"] < 14
+            if (same_line or wrapped) and _norm(w["text"] + v["text"]) in SELLER:
+                hits.append({"info": SELLER[_norm(w["text"] + v["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+                break
     return hits
+
+
+def mentions_bundle(pl_page) -> bool:
+    """这一页的商品名里写着 BUNDLE（不管卖家 SKU 认不认得）——和 scan_page 没读到对不上时，要人工核对。"""
+    return "BUNDLE" in (pl_page.extract_text() or "").upper()
 
 
 def gift_lines(hits: List[dict]) -> List[str]:

@@ -395,12 +395,20 @@ with st.spinner("正在匹配并标注..."):
 
         # 12-10：Bundle 链接（Xmas / Cute / Classic）固定赠品 + 随机赠送一款。只看 slip 上的 Seller SKU，
         #   跟 B4 表无关；slip 上没有 bundle SKU 时什么都不加。规则在 bundle_rules.py（活动结束后可整个删掉）。
-        bundle_orders = []
+        bundle_orders, bundle_unread, bundle_multi = [], [], []
         for o in orders.values():
-            hits = [h for p in o["pages"] for h in BR.scan_page(pl_pages[p])]
+            page_hits = {p: BR.scan_page(pl_pages[p]) for p in o["pages"]}
+            hits = [h for hs in page_hits.values() for h in hs]
             if hits:
                 bundle_orders.append((o, hits))
                 page_items.setdefault(o["stamp_page"], []).extend((t, YELLOW) for t in BR.gift_lines(hits))
+                if sum(1 for hs in page_hits.values() if hs) > 1:
+                    bundle_multi.append(o)
+            elif any(BR.mentions_bundle(pl_pages[p]) for p in o["pages"]):
+                # 商品名写着 BUNDLE，但卖家 SKU 没认出 → 不能默默漏标
+                bundle_unread.append(o)
+                page_items.setdefault(o["stamp_page"], []).append(
+                    ("未标赠品·请核对：这单有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
 
         # 贴标签（黄色赠品在前，橙色提醒在后）
         for page_idx, items in page_items.items():
@@ -452,6 +460,15 @@ if pages_no_oid:
               detail=pd.DataFrame({"slip页码": pages_no_oid}),
               fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
 
+if bundle_unread:
+    nvr.check(f"Bundle：{len(bundle_unread)} 单商品名写着 BUNDLE，但卖家 SKU 没认出来 → 没标赠品",
+              "可能是 TikTok 上的卖家 SKU 写法和对照表不一样，或这页版面不一样。slip 对应页已贴橙色提醒。", level="bad",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_unread]),
+              fix="打开这几页：手动放固定赠品 + 随机赠送一款；并把 slip 上的卖家 SKU 发给管程序的人。")
+if bundle_multi:
+    nvr.check(f"Bundle：{len(bundle_multi)} 单的 bundle 分在好几页上", "可能是订单跨页，也可能是同一单 slip 打印了两遍，赠品数量可能多算。",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_multi]),
+              fix="看这几单实际买了几个 bundle，赠品标得不对的手动改。")
 if bundle_orders:
     _fb = [(o, h) for o, hs in bundle_orders for h in hs if h["how"] != "版面"]
     if _fb:
