@@ -32,9 +32,9 @@ def inputs():
     return files, G.Campaign(start=start, end=end, threshold=Decimal(f"{th:.2f}"), gift=gift.strip() or d.gift)
 
 
-def run(pdf_bytes, files, camp, nvr):
-    """在 pdf_bytes（B4 已经标好的）上再贴笔的标签，问题写进同一个汇报栏 nvr。
-    返回 (新的 pdf bytes, 结果表 DataFrame 或 None)。订单表读不了 → 原样返回，汇报栏里说明。"""
+def plan(pdf_bytes, files, camp, nvr):
+    """只做判定，不贴标签（12-10：笔的标签改成跟 B4 赠品放在同一块里，由 B4 页统一贴）。问题写进同一个汇报栏 nvr。
+    返回 dict(dec=每单的判定, res=结果表, slip=...) ；订单表读不了 / 已经贴过 → None，汇报栏里说明。"""
     frames = []
     for f in files:
         name = getattr(f, "name", "")
@@ -51,12 +51,12 @@ def run(pdf_bytes, files, camp, nvr):
             continue
         frames.append(df)
     if not frames:
-        return pdf_bytes, None
+        return None
     try:
         orders = G.parse_orders(frames)
     except ValueError as e:
         nvr.check("满额赠品：订单表少了要用的列，这次没贴笔", str(e), level="bad", fix="导出时不要删列。")
-        return pdf_bytes, None
+        return None
 
     slip, _, _ = G.parse_slip(pdf_bytes)
     import fitz
@@ -67,15 +67,14 @@ def run(pdf_bytes, files, camp, nvr):
     if already:
         nvr.check(f"满额赠品：这份 slip 已经贴过笔的标签（第 {'、'.join(map(str, already[:10]))} 页…），这次没再贴",
                   "再贴一次会叠两层。", level="bad", fix="换成没贴过的原始 slip 再跑。")
-        return pdf_bytes, None
+        return None
 
     dec = G.decide(slip, orders, camp)
-    out = G.annotate(pdf_bytes, slip, dec, FONT)
     res = G.result_rows(slip, orders, dec)
     show = ["slip页码", "买家 Handle", "Order ID", "下单时间（洛杉矶）", "实付（含税不含运费）", "原因", "同包裹的其它订单"]
     chk = res[res["结论"] == G.CHECK]
     if len(chk):
-        nvr.check(f"满额赠品：{len(chk)} 单程序没法定送不送笔，slip 右上角贴了橙色「请核对」",
+        nvr.check(f"满额赠品：{len(chk)} 单程序没法定送不送笔，slip 赠品块里贴了橙色「请核对」",
                   "订单表里找不到、同一单几行写得不一样，或者读不到下单时间。",
                   detail=chk[show].reset_index(drop=True),
                   fix="订单表没盖住就重新导出更长的时间段再跑；其它的去 TikTok 后台看这一单，要送就在 slip 上手写。")
@@ -84,11 +83,19 @@ def run(pdf_bytes, files, camp, nvr):
         nvr.check("slip 里有已取消的订单", "取消的单不送笔，也不该发货。", detail=canc[show].reset_index(drop=True),
                   fix="确认这几单是不是真的不用发。", level="idle")
     n_pens = sum(1 for d in dec.values() if d.verdict == G.SEND and d.label)
-    nvr.done(f"满额送{camp.gift}", f"{n_pens} 支（slip 右上角蓝色「满额赠：{camp.gift}」；合包的一个包裹送 1 支）")
+    nvr.done(f"满额送{camp.gift}", f"{n_pens} 支（slip 赠品块里蓝色「满额赠：{camp.gift}」；合包的一个包裹送 1 支）")
     others = G.outside_slip(orders, slip, camp)
     if others:
         nvr.info(f"订单表里够送笔、但这批 slip 没有的：{len(others)} 单", "多半是别的批次。最后一批打完对一下，别漏。",
                  detail=pd.DataFrame([{"Order ID": o.oid, "买家 Handle": o.buyer,
                                        "下单时间（洛杉矶）": f"{o.created:%Y-%m-%d %H:%M}",
                                        "实付（含税不含运费）": float(o.paid), "订单状态": o.status} for o in others]))
-    return out, res
+    return {"dec": dec, "res": res, "slip": slip}
+
+
+def run(pdf_bytes, files, camp, nvr):
+    """旧接口：判定 + 把笔的标签贴在右上角。返回 (新的 pdf bytes, 结果表 或 None)。"""
+    p = plan(pdf_bytes, files, camp, nvr)
+    if p is None:
+        return pdf_bytes, None
+    return G.annotate(pdf_bytes, p["slip"], p["dec"], FONT), p["res"]

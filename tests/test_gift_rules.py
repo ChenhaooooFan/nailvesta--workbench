@@ -114,6 +114,16 @@ def test_annotate_pdf():
     assert xl[:2] == b"PK"
 
 
+def test_pen_records_dedupe():
+    """送笔记录：同一单重跑 / 多份记录只算一次；只有 SEND 且有标签的才记（合包的一个包裹只 1 支）。"""
+    slip = slip_of(["111", "222", "333"])
+    dec = {"111": G.Decision("111", G.SEND, "", "满额赠：卸甲笔"), "222": G.Decision("222", G.SEND, "", ""),
+           "333": G.Decision("333", G.NO, "", "")}
+    raw = G.pen_record(slip, dec)
+    assert list(G.pens_from_records([raw, raw])) == ["111"]
+    assert G.pens_from_records([G.pen_record(slip, {})]) == {}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

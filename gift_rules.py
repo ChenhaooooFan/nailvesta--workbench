@@ -436,3 +436,28 @@ def to_excel(df: pd.DataFrame, camp: Campaign) -> bytes:
         if len(df):
             ws.autofilter(1, 0, len(df) + 1, len(df.columns) - 1)
     return buf.getvalue()
+
+
+# ───────────────────────── 送出去的笔 → 库存扣减 ─────────────────────────
+# B4 页判定完，把「今天哪些订单送了笔」存成一份记录（kind=PEN_KIND）；「B 链库存扣减」页读它扣卸甲笔库存。
+# 合包的一个包裹只在第一张订单上有标签 → 一个包裹只记 1 支。
+PEN_KIND = "满额送笔记录"
+PEN_COLS = ["Order ID", "物流单号", "买家 Handle"]
+
+
+def pen_record(slip, decisions) -> bytes:
+    rows = [{"Order ID": oid, "物流单号": slip[oid].tracking, "买家 Handle": slip[oid].buyer}
+            for oid, d in decisions.items() if d.verdict == SEND and d.label]
+    return pd.DataFrame(rows, columns=PEN_COLS).to_csv(index=False).encode("utf-8-sig")
+
+
+def pens_from_records(raws) -> Dict[str, dict]:
+    """今天所有记录（同一单重跑多次、多份 slip 都只算一次）→ {Order ID: 行}。"""
+    import io as _io
+    out: Dict[str, dict] = {}
+    for raw in raws:
+        df = pd.read_csv(_io.BytesIO(raw), dtype=str, keep_default_na=False, encoding="utf-8-sig")
+        for r in df.to_dict("records"):
+            if r.get("Order ID"):
+                out.setdefault(r["Order ID"], r)
+    return out

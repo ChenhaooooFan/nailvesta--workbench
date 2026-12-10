@@ -1,0 +1,1076 @@
+{
+  "CHRISTMAS BUNDLE": {
+    "fixed_gift": "Candy Cane",
+    "random_gift": "Surprise Random Gift（随机，无法预先指定SKU）",
+    "seller_skus": {
+      "Xmas A-S": [
+        {
+          "sku": "NIF002-S",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF066-S",
+          "qty": 1,
+          "name": "Peppermint Parade",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-S",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-S",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-S",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas A-M": [
+        {
+          "sku": "NIF002-M",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF066-M",
+          "qty": 1,
+          "name": "Peppermint Parade",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-M",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-M",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-M",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas A-L": [
+        {
+          "sku": "NIF002-L",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF066-L",
+          "qty": 1,
+          "name": "Peppermint Parade",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-L",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-L",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-L",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas B-S": [
+        {
+          "sku": "NOX044-S",
+          "qty": 1,
+          "name": "Berry Merry",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-S",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-S",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF067-S",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-S",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas B-M": [
+        {
+          "sku": "NOX044-M",
+          "qty": 1,
+          "name": "Berry Merry",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-M",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-M",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF067-M",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-M",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas B-L": [
+        {
+          "sku": "NOX044-L",
+          "qty": 1,
+          "name": "Berry Merry",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-L",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-L",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF067-L",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-L",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas C-S": [
+        {
+          "sku": "NPF022-S",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-S",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-S",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ010-S",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-S",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas C-M": [
+        {
+          "sku": "NPF022-M",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-M",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-M",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ010-M",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-M",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas C-L": [
+        {
+          "sku": "NPF022-L",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-L",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-L",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ010-L",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-L",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas D-S": [
+        {
+          "sku": "NVX008-S",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ010-S",
+          "qty": 1,
+          "name": "Icy Glimmer",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX021-S",
+          "qty": 1,
+          "name": "Twinkle Pine",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-S",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-S",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas D-M": [
+        {
+          "sku": "NVX008-M",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ010-M",
+          "qty": 1,
+          "name": "Icy Glimmer",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX021-M",
+          "qty": 1,
+          "name": "Twinkle Pine",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-M",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-M",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ],
+      "Xmas D-L": [
+        {
+          "sku": "NVX008-L",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ010-L",
+          "qty": 1,
+          "name": "Icy Glimmer",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX021-L",
+          "qty": 1,
+          "name": "Twinkle Pine",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-L",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-L",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "固定赠品"
+        }
+      ]
+    }
+  },
+  "CUTE COLLECTION": {
+    "fixed_gift": "Praline Tigress",
+    "random_gift": "Surprise Random Gift（随机，无法预先指定SKU）",
+    "seller_skus": {
+      "Cute A-S": [
+        {
+          "sku": "NOJ049-S",
+          "qty": 1,
+          "name": "Midnight Purr",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ045-S",
+          "qty": 1,
+          "name": "Cocoa Kitten",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF064-S",
+          "qty": 1,
+          "name": "Harvest Feline",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ046-S",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-S",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute A-M": [
+        {
+          "sku": "NOJ049-M",
+          "qty": 1,
+          "name": "Midnight Purr",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ045-M",
+          "qty": 1,
+          "name": "Cocoa Kitten",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF064-M",
+          "qty": 1,
+          "name": "Harvest Feline",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ046-M",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-M",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute A-L": [
+        {
+          "sku": "NOJ049-L",
+          "qty": 1,
+          "name": "Midnight Purr",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ045-L",
+          "qty": 1,
+          "name": "Cocoa Kitten",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF064-L",
+          "qty": 1,
+          "name": "Harvest Feline",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ046-L",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-L",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute B-S": [
+        {
+          "sku": "NOX043-S",
+          "qty": 1,
+          "name": "Bakery Kitty",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF065-S",
+          "qty": 1,
+          "name": "Doxie Bean",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX042-S",
+          "qty": 1,
+          "name": "Purr Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVX007-S",
+          "qty": 1,
+          "name": "Jelly Jive",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-S",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute B-M": [
+        {
+          "sku": "NOX043-M",
+          "qty": 1,
+          "name": "Bakery Kitty",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF065-M",
+          "qty": 1,
+          "name": "Doxie Bean",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX042-M",
+          "qty": 1,
+          "name": "Purr Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVX007-M",
+          "qty": 1,
+          "name": "Jelly Jive",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-M",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute B-L": [
+        {
+          "sku": "NOX043-L",
+          "qty": 1,
+          "name": "Bakery Kitty",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF065-L",
+          "qty": 1,
+          "name": "Doxie Bean",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX042-L",
+          "qty": 1,
+          "name": "Purr Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVX007-L",
+          "qty": 1,
+          "name": "Jelly Jive",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-L",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute C-S": [
+        {
+          "sku": "NPX028-S",
+          "qty": 1,
+          "name": "Bambi Toffee",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX039-S",
+          "qty": 1,
+          "name": "Polka Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX038-S",
+          "qty": 1,
+          "name": "Petal Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX041-S",
+          "qty": 1,
+          "name": "Vintage Plum",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-S",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute C-M": [
+        {
+          "sku": "NPX028-M",
+          "qty": 1,
+          "name": "Bambi Toffee",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX039-M",
+          "qty": 1,
+          "name": "Polka Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX038-M",
+          "qty": 1,
+          "name": "Petal Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX041-M",
+          "qty": 1,
+          "name": "Vintage Plum",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-M",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ],
+      "Cute C-L": [
+        {
+          "sku": "NPX028-L",
+          "qty": 1,
+          "name": "Bambi Toffee",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX039-L",
+          "qty": 1,
+          "name": "Polka Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX038-L",
+          "qty": 1,
+          "name": "Petal Latte",
+          "type": "款式"
+        },
+        {
+          "sku": "NOX041-L",
+          "qty": 1,
+          "name": "Vintage Plum",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF012-L",
+          "qty": 1,
+          "name": "Praline Tigress",
+          "type": "固定赠品"
+        }
+      ]
+    }
+  },
+  "CLASSIC & FLORAL COLLECTION": {
+    "fixed_gift": "Snow Pixie",
+    "random_gift": "Surprise Random Gift（随机，无法预先指定SKU）",
+    "seller_skus": {
+      "Classic A-S": [
+        {
+          "sku": "NOJ048-S",
+          "qty": 1,
+          "name": "Bronze Wild",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ039-S",
+          "qty": 1,
+          "name": "Olive Luxe",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ006-S",
+          "qty": 1,
+          "name": "Vintage Crown",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ040-S",
+          "qty": 1,
+          "name": "Emerald Rodeo",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-S",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic A-M": [
+        {
+          "sku": "NOJ048-M",
+          "qty": 1,
+          "name": "Bronze Wild",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ039-M",
+          "qty": 1,
+          "name": "Olive Luxe",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ006-M",
+          "qty": 1,
+          "name": "Vintage Crown",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ040-M",
+          "qty": 1,
+          "name": "Emerald Rodeo",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-M",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic A-L": [
+        {
+          "sku": "NOJ048-L",
+          "qty": 1,
+          "name": "Bronze Wild",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ039-L",
+          "qty": 1,
+          "name": "Olive Luxe",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ006-L",
+          "qty": 1,
+          "name": "Vintage Crown",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ040-L",
+          "qty": 1,
+          "name": "Emerald Rodeo",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-L",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic B-S": [
+        {
+          "sku": "NOJ044-S",
+          "qty": 1,
+          "name": "Safari Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ007-S",
+          "qty": 1,
+          "name": "Mocha Marble",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ041-S",
+          "qty": 1,
+          "name": "Safari Chain",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ036-S",
+          "qty": 1,
+          "name": "Garnet Petals",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-S",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic B-M": [
+        {
+          "sku": "NOJ044-M",
+          "qty": 1,
+          "name": "Safari Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ007-M",
+          "qty": 1,
+          "name": "Mocha Marble",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ041-M",
+          "qty": 1,
+          "name": "Safari Chain",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ036-M",
+          "qty": 1,
+          "name": "Garnet Petals",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-M",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic B-L": [
+        {
+          "sku": "NOJ044-L",
+          "qty": 1,
+          "name": "Safari Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NVJ007-L",
+          "qty": 1,
+          "name": "Mocha Marble",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ041-L",
+          "qty": 1,
+          "name": "Safari Chain",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ036-L",
+          "qty": 1,
+          "name": "Garnet Petals",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-L",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic C-S": [
+        {
+          "sku": "NOF061-S",
+          "qty": 1,
+          "name": "Burgundy Dahlia",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF050-S",
+          "qty": 1,
+          "name": "Ivory Safari",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF023-S",
+          "qty": 1,
+          "name": "Fairy Garden",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF058-S",
+          "qty": 1,
+          "name": "Rouge Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-S",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic C-M": [
+        {
+          "sku": "NOF061-M",
+          "qty": 1,
+          "name": "Burgundy Dahlia",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF050-M",
+          "qty": 1,
+          "name": "Ivory Safari",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF023-M",
+          "qty": 1,
+          "name": "Fairy Garden",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF058-M",
+          "qty": 1,
+          "name": "Rouge Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-M",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic C-L": [
+        {
+          "sku": "NOF061-L",
+          "qty": 1,
+          "name": "Burgundy Dahlia",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF050-L",
+          "qty": 1,
+          "name": "Ivory Safari",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF023-L",
+          "qty": 1,
+          "name": "Fairy Garden",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF058-L",
+          "qty": 1,
+          "name": "Rouge Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-L",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic D-S": [
+        {
+          "sku": "NPJ021-S",
+          "qty": 1,
+          "name": "Champagne Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ047-S",
+          "qty": 1,
+          "name": "Silver Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF010-S",
+          "qty": 1,
+          "name": "Peachy Peony",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF072-S",
+          "qty": 1,
+          "name": "Peach Fizz",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-S",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic D-M": [
+        {
+          "sku": "NPJ021-M",
+          "qty": 1,
+          "name": "Champagne Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ047-M",
+          "qty": 1,
+          "name": "Silver Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF010-M",
+          "qty": 1,
+          "name": "Peachy Peony",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF072-M",
+          "qty": 1,
+          "name": "Peach Fizz",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-M",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ],
+      "Classic D-L": [
+        {
+          "sku": "NPJ021-L",
+          "qty": 1,
+          "name": "Champagne Blossom",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ047-L",
+          "qty": 1,
+          "name": "Silver Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NWF010-L",
+          "qty": 1,
+          "name": "Peachy Peony",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF072-L",
+          "qty": 1,
+          "name": "Peach Fizz",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-L",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "固定赠品"
+        }
+      ]
+    }
+  }
+}

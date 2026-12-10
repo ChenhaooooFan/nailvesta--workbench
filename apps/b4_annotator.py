@@ -15,6 +15,7 @@ import urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 from nv_report import Report
+import bundle_rules as BR
 
 # ── Locate a CJK-capable TTF/TTC font ───────────────────────────────────────
 @st.cache_resource(show_spinner="加载字体中…")
@@ -49,7 +50,9 @@ def get_cjk_font_path() -> str:
 CJK_FONT_PATH = get_cjk_font_path()
 
 YELLOW = (255, 243, 51)     # 赠品（三项全对上 → 喷黄）
-ORANGE = (255, 178, 90)     # 未喷黄、需要人工核对的提醒
+ORANGE = (255, 110, 110)    # 未喷黄、需要人工核对的提醒（12-10 起改红色，跟 Bundle 的深橘色分开）
+DEEP_ORANGE = (255, 120, 0)  # 12-10：Bundle 链接赠品（固定赠品 + 随机赠送一款），跟 B4 表的黄色区分开
+PEN_BLUE = (176, 217, 255)   # 12-10：满额送卸甲笔（跟所有赠品放在同一块里，排最前）
 
 
 def _font(px: int):
@@ -165,11 +168,22 @@ with col1:
 with col2:
     csv_file = C.file_input("B4G1", "B4 表（Lark 导出 CSV）", key="b4_csv", types=["csv"])
 C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
-import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加，贴在同一份 PDF 右上角）
+# 12-10：Bundle 固定赠品要写库位 → 读产品图册（和 TK 拣货单用同一份；今天传过就自动带过来）
+catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
+import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加；12-10 起标签跟其它赠品放在同一块里）
 gift_files, gift_camp = gift_ui.inputs()
 
 if not (pdf_file and csv_file):
     st.stop()
+
+bundle_locs, bundle_loc_err = None, ""
+if catalog_file is not None:
+    try:
+        import io as _io
+        _cat = pd.read_csv(_io.BytesIO(catalog_file.getvalue()), dtype=str, encoding="utf-8-sig", keep_default_na=False)
+        bundle_locs = BR.load_locations(_cat)
+    except Exception as _e:  # noqa: BLE001
+        bundle_loc_err = f"{type(_e).__name__}: {_e}"
 
 # ── Parse CSV ──────────────────────────────────────────────────────────────
 df = pd.read_csv(csv_file, dtype=str).fillna("")
@@ -276,6 +290,17 @@ def find_qty_highlight_rects(page):
 
 
 # ── Match & annotate ────────────────────────────────────────────────────────
+nvr = Report("B4赠品标注")
+gift_plan = None
+if gift_files:                      # 满额送笔：先判定（标签稍后跟其它赠品一起贴）
+    with st.spinner("满额赠品：判定…"):
+        gift_plan = gift_ui.plan(pdf_bytes, gift_files, gift_camp, nvr)
+
+if gift_plan:                       # 送了几支笔 → 存一份记录，「B 链库存扣减」页据此扣卸甲笔库存
+    import gift_rules as _G0
+    C.put_file(_G0.PEN_KIND, f"满额送笔_{C.now_la():%H%M%S}.csv", _G0.pen_record(gift_plan["slip"], gift_plan["dec"]),
+               source="B4 页判定")
+
 with st.spinner("正在匹配并标注..."):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     highlighted_qty = 0
@@ -392,9 +417,47 @@ with st.spinner("正在匹配并标注..."):
                 rec["状态"] = "➖ 本批 slip 里没有这单"
             report.append(rec)
 
-        # 贴标签（黄色赠品在前，橙色提醒在后）
+        # 12-10：Bundle 链接（Xmas / Cute / Classic）固定赠品 + 随机赠送一款。只看 slip 上的 Seller SKU，
+        #   跟 B4 表无关；slip 上没有 bundle SKU 时什么都不加。规则在 bundle_rules.py（活动结束后可整个删掉）。
+        bundle_orders, bundle_unread, bundle_multi = [], [], []
+        for o in orders.values():
+            page_hits = {p: BR.scan_page(pl_pages[p]) for p in o["pages"]}
+            hits = [h for hs in page_hits.values() for h in hs]
+            if hits:
+                bundle_orders.append((o, hits))
+                page_items.setdefault(o["stamp_page"], []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
+                if sum(1 for hs in page_hits.values() if hs) > 1:
+                    bundle_multi.append(o)
+            elif any(BR.mentions_bundle(pl_pages[p]) for p in o["pages"]):
+                # 商品名写着 BUNDLE，但卖家 SKU 没认出 → 不能默默漏标
+                bundle_unread.append(o)
+                page_items.setdefault(o["stamp_page"], []).append(
+                    ("未标赠品·请核对：这单有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
+
+        # 读不到 Order ID 的页：B4 匹配不了，但 bundle 只看 Seller SKU，照样标在这一页上，并提醒人工看
+        bundle_noid = []
+        for pno in pages_no_oid:
+            hits = BR.scan_page(pl_pages[pno - 1])
+            if hits:
+                bundle_noid.append((pno, hits))
+                page_items.setdefault(pno - 1, []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
+            elif BR.mentions_bundle(pl_pages[pno - 1]):
+                bundle_noid.append((pno, []))
+                page_items.setdefault(pno - 1, []).append(
+                    ("未标赠品·请核对：这页有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
+
+        # 满额送笔：标签放进同一块里（蓝色），贴在各订单的赠品页上
+        if gift_plan:
+            import gift_rules as _G
+            for _oid, _d in gift_plan["dec"].items():
+                if _d.label and _oid in orders:
+                    page_items.setdefault(orders[_oid]["stamp_page"], []).append(
+                        (_d.label, PEN_BLUE if _d.verdict == _G.SEND else ORANGE))
+
+        # 贴标签（顺序：蓝=满额笔 → 黄=B4 表赠品 → 深橘=Bundle 赠品 → 浅橙=请核对）
+        _rank = {PEN_BLUE: 0, YELLOW: 1, DEEP_ORANGE: 2, ORANGE: 3}
         for page_idx, items in page_items.items():
-            items = sorted(items, key=lambda x: x[1] != YELLOW)
+            items = sorted(items, key=lambda x: _rank.get(x[1], 9))
             stamp_block(doc[page_idx], pl_pages[page_idx], items)
 
     output = io.BytesIO()
@@ -417,7 +480,6 @@ def _rows(prefix):
     return rep[rep["状态"].str.startswith(prefix)][show_cols].reset_index(drop=True) if len(rep) else _empty
 
 
-nvr = Report("B4赠品标注")
 if n_sci_oid:
     nvr.stop(f"B4 表里 {n_sci_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
              "这份 CSV 被 Excel 打开保存过，订单号末尾已经丢了，这些行的 Order ID 永远对不上 → 不会喷黄。",
@@ -442,6 +504,52 @@ if pages_no_oid:
               detail=pd.DataFrame({"slip页码": pages_no_oid}),
               fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
 
+if not (bundle_orders or bundle_unread or bundle_noid):
+    nvr.check("本次 slip 没有识别到 Bundle 订单", f"这份 slip（{len(pl_pages)} 页）上没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic），没有标 Bundle 赠品。",
+              fix="如果这批其实有 Bundle 订单，确认上传的是 TikTok Packing Slip 原件。")
+if bundle_noid:
+    nvr.check(f"Bundle：slip 有 {len(bundle_noid)} 页读不到 Order ID，但上面有 Bundle 商品",
+              "赠品已按这一页的卖家 SKU 标上（读不到卖家 SKU 的贴了橙色提醒），但订单对不上，页面可能不完整。", level="bad",
+              detail=pd.DataFrame([{"slip页码": pno, "读到的 bundle": "、".join(h["info"]["seller_sku"] for h in hs) or "（没认出来）"}
+                                   for pno, hs in bundle_noid]),
+              fix="打开这几页确认赠品标得对；这页如果是上一单的续页，赠品可能标重了，手动改。")
+if bundle_unread:
+    nvr.check(f"Bundle：{len(bundle_unread)} 单商品名写着 BUNDLE，但卖家 SKU 没认出来 → 没标赠品",
+              "可能是 TikTok 上的卖家 SKU 写法和对照表不一样，或这页版面不一样。slip 对应页已贴橙色提醒。", level="bad",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_unread]),
+              fix="打开这几页：手动放固定赠品 + 随机赠送一款；并把 slip 上的卖家 SKU 发给管程序的人。")
+if bundle_multi:
+    nvr.check(f"Bundle：{len(bundle_multi)} 单的 bundle 分在好几页上", "可能是订单跨页，也可能是同一单 slip 打印了两遍，赠品数量可能多算。",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_multi]),
+              fix="看这几单实际买了几个 bundle，赠品标得不对的手动改。")
+if bundle_orders or bundle_noid:
+    _gifts = {h["info"]["seller_sku"]: h["info"] for _, hs in bundle_orders for h in hs}
+    for _, hs in bundle_noid:
+        for h in hs:
+            _gifts[h["info"]["seller_sku"]] = h["info"]
+    _bad = [(i["fixed_gift"], BR.location_text(i, bundle_locs)) for i in _gifts.values()
+            if BR.location_text(i, bundle_locs).startswith("（")]
+    if bundle_loc_err:
+        nvr.check("Bundle 固定赠品的库位没写：产品图册读不了", bundle_loc_err, level="bad",
+                  fix="从 Lark 产品图册重新导出 CSV（要有 SKU、库位 两列）。")
+    elif bundle_locs is None:
+        nvr.check("Bundle 固定赠品的库位没写：没有传产品图册", "slip 上的固定赠品库位写的是「（没传图册，库位未知）」。", level="bad",
+                  fix="把产品图册 CSV 传进来（TK 拣货单那份也行）后重新生成。")
+    elif _bad:
+        nvr.check("Bundle 固定赠品在图册里没有库位", "；".join(f"{n}：{t}" for n, t in sorted(set(_bad))), level="bad",
+                  fix="去 Lark 产品图册补上这几款的库位，重新导出后再生成；或者手写库位。")
+if bundle_orders:
+    _fb = [(o, h) for o, hs in bundle_orders for h in hs if h["how"] != "版面"]
+    if _fb:
+        nvr.check(f"Bundle：{len(_fb)} 行是按整页文字找到的，件数没读到、按 1 件标了",
+                  "slip 版面和平时不一样，Seller SKU 那一列没定位到。", level="warn",
+                  detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "卖家SKU": h["info"]["seller_sku"]} for o, h in _fb]),
+                  fix="看这几页的数量，件数不是 1 的手动改。")
+    nvr.done(f"本次识别到 {sum(h['qty'] for _, hs in bundle_orders for h in hs)} 个 Bundle（{len(bundle_orders)} 单），赠品已标注", f"{len(bundle_orders)} 单：每个 bundle 1 条「固定赠品」+ 合计 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
+             detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "链接": h["info"]["link"],
+                                   "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
+                                   "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}
+                                  for o, hs in bundle_orders for h in hs]))
 nvr.done("已喷黄", f"{int(n_ok)} 条赠品")
 nvr.done("slip", f"{len(pl_pages)} 页 / {len(orders)} 单")
 if highlighted_qty:
@@ -453,11 +561,7 @@ if n_none:
     nvr.info(f"B4 表里有、但本批 slip 里没有的：{int(n_none)} 条", "多半是之前批次的记录。", detail=_rows("➖"))
 if n_dedup:
     nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
-gift_res = None
-if gift_files:
-    with st.spinner("满额赠品：判定、贴笔的标签…"):
-        _pdf, gift_res = gift_ui.run(output.getvalue(), gift_files, gift_camp, nvr)
-    output = io.BytesIO(_pdf)
+gift_res = gift_plan["res"] if gift_plan else None
 nvr.render()
 
 c1, c2 = st.columns(2)
@@ -483,8 +587,12 @@ if page_items:
         items = page_items[page_idx]
         has_warn = any(c == ORANGE for _, c in items)
         tags = []
+        if any(c == PEN_BLUE for _, c in items):
+            tags.append("🖊 满额送笔")
         if any(c == YELLOW for _, c in items):
             tags.append("🎁 已喷黄")
+        if any(c == DEEP_ORANGE for _, c in items):
+            tags.append("🎄 Bundle 赠品")
         if has_warn:
             tags.append("⚠️ 需核对")
         if page_idx in qty_pages:

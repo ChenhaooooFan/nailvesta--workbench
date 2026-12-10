@@ -162,6 +162,30 @@ else:
     nvr.check("没有放后台订单 PDF → TK / 独立站订单里的 B 链商品这次没扣",
               fix="把当天的 TikTok List 和独立站 Slip 拖进来（和 ① 用同一批）。")
 
+# ───────────────────────── 4b. 满额送笔（B4 页判定的）─────────────────────────
+# 免费送的卸甲笔不在订单里、也没人登记，所以这里按 B4 页存的记录扣：一个包裹 1 支
+import gift_rules as _G
+_pen_recs = C.files_today(_G.PEN_KIND)
+if T == la_today and _pen_recs:
+    _pens = _G.pens_from_records([e["raw"] for e in _pen_recs])
+    if _pens:
+        _pr = R.SourceResult("满额送笔（B4 页判定）")
+        for _oid, _row in _pens.items():
+            _pr.moves.append({"来源": _pr.name, "表第几行": "B4 页", "订单/记录": _oid, "款式": "卸甲笔", "商品": "卸甲笔",
+                              "key": "remover_pen", "数量": -1, "说明": f"满额送笔（物流单号 {_row.get('物流单号', '')}）"})
+        _pr.picked_rows = len(_pens)
+        results.append(_pr)
+        overview.append(B.overview_row(_pr, f"{len(_pen_recs)} 份 B4 记录"))
+        nvr.done(f"满额送笔：扣 {len(_pens)} 支卸甲笔", "来自 B4 赠品标注页今天判定要送的（一个包裹 1 支，同一单重跑不会重复扣）。")
+    else:
+        nvr.info("满额送笔：B4 页今天判定要送的是 0 支", "没有要扣的。")
+elif T != la_today and _pen_recs:
+    nvr.check("核算日不是今天 → 满额送笔的卸甲笔这次没扣", "送笔记录只按今天的 B4 判定存。", fix="今天的日期核算时才会扣笔。")
+elif _G.Campaign().start <= la_today <= _G.Campaign().end:
+    nvr.check("今天没有满额送笔记录 → 送出去的卸甲笔这次没扣",
+              "满额送笔活动期间，要先在「B4 赠品标注」页传订单表跑一遍，这里才知道今天送了几支。",
+              fix="如果今天确实没有送笔的订单，可以不管；否则回 B4 页补跑。")
+
 # ───────────────────────── 5. 汇总 ─────────────────────────
 moves = pd.DataFrame([m for r in results for m in r.moves])
 out = B.settle(inv, moves)

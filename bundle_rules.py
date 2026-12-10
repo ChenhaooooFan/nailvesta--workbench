@@ -1,0 +1,289 @@
+"""
+NailVesta Bundle 链接 · 规则（12/10 上架的 3 个 bundle 链接：Christmas / Cute / Classic & Floral）
+==============================================================================================
+独立于 ① 库存扣减中心：① 遇到 bundle 的卖家 SKU（如 "Xmas A-S"）会当配件跳过，不扣；这里另外扣。
+这样 bundle 活动结束后，整个文件和页面可以直接删掉，不会留在 ① 的逻辑里。
+
+两件事：
+  1. 减库存：每卖出 1 个 bundle SKU（如 Xmas A-S）→ 4 款同尺码的指甲 + 1 款固定赠品，各扣 1（数量 × 件数）。
+     随机赠品（顾客不能指定）库存没法提前扣，只统计出来数量，由人工另行扣。
+  2. 赠品标注：slip 上标「固定赠品 款名 尺码」+「随机赠送一款」（给 B4 赠品标注页用）。
+
+数据：bundle_sku_mapping.json（Sisley 给的对照表，一行 = 一个卖家 SKU）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from typing import Dict, List, Tuple
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+MAPPING_PATH = os.path.join(_HERE, "bundle_sku_mapping.json")
+RANDOM_GIFT_TEXT = "随机赠送一款"
+
+
+def _norm(s) -> str:
+    """卖家 SKU 比对用：去掉所有空白和不可见字符、转大写。TikTok 里 "Xmas A-S" 折行时会变成 "Xmas" / "A-S"。"""
+    s = re.sub(r"[​‌‍﻿]", "", str(s or ""))
+    return re.sub(r"\s+", "", s).upper()
+
+
+def load_mapping(path: str = MAPPING_PATH) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+MAPPING = load_mapping()
+
+# 归一化后的卖家 SKU → 信息
+SELLER: Dict[str, dict] = {}
+for _link, _d in MAPPING.items():
+    for _seller, _comps in _d["seller_skus"].items():
+        SELLER[_norm(_seller)] = {"seller_sku": _seller, "link": _link, "fixed_gift": _d["fixed_gift"],
+                                  "components": _comps}
+
+# 长得像 bundle 卖家 SKU、但对照表里没有的（如 Xmas E-S、Cute A-XL）：不能默默跳过
+_BUNDLE_LIKE = re.compile(r"^(XMAS|CUTE|CLASSIC)[A-Z]?-?[A-Z0-9]{0,3}$")
+_FIND = re.compile("(" + "|".join(sorted(map(re.escape, SELLER), key=len, reverse=True)) + ")")
+
+
+def lookup(seller_sku) -> dict | None:
+    """卖家 SKU（原样，空白不影响）→ 对照信息；不是 bundle 返回 None。"""
+    return SELLER.get(_norm(seller_sku))
+
+
+def looks_like_bundle(seller_sku) -> bool:
+    n = _norm(seller_sku)
+    return n not in SELLER and bool(_BUNDLE_LIKE.match(n)) and n.startswith(("XMAS", "CUTE", "CLASSIC"))
+
+
+def size_of(info: dict) -> str:
+    return info["seller_sku"].rsplit("-", 1)[-1].strip().upper()
+
+
+# ───────────────────────── 减库存 ─────────────────────────
+def expand_list_rows(rows: List[dict], fname: str = "") -> Tuple[List[dict], List[dict], List[dict]]:
+    """TikTok List 的行（nv_parsers.parse_tiktok_picking()["rows"]）→ (扣减明细, 订单汇总, 认不出的行)。
+    扣减明细每个组件一条：{卖家SKU, 链接, 库存SKU, 款名, 类型, 数量(正数=要扣的件数), 订单号, 来源}。
+    订单汇总每个 bundle 行一条（含随机赠品件数）。"""
+    moves, orders, unknown = [], [], []
+    for row in rows:
+        seller = row["Seller SKU"]
+        info = lookup(seller)
+        src = f"{fname} 第{row['页码']}页" if fname else f"第{row['页码']}页"
+        oids = ",".join(row["订单号"])
+        if info is None:
+            # 卖家 SKU 认不出，但商品名写着 BUNDLE：宁可多报也不能默默漏扣
+            if looks_like_bundle(seller) or "BUNDLE" in str(row.get("商品", "")).upper():
+                unknown.append({"来源": src, "订单号": oids, "Seller SKU": seller, "数量": row["数量"]})
+            continue
+        qty = int(row["数量"])
+        orders.append({"来源": src, "订单号": oids, "链接": info["link"], "卖家SKU": info["seller_sku"], "件数": qty,
+                       "固定赠品": f"{info['fixed_gift']} {size_of(info)}", "随机赠品": qty})
+        for c in info["components"]:
+            moves.append({"卖家SKU": info["seller_sku"], "链接": info["link"], "库存SKU": c["sku"].upper(), "款名": c["name"],
+                          "类型": c["type"], "数量": int(c["qty"]) * qty, "订单号": oids, "来源": src})
+    return moves, orders, unknown
+
+
+def settle(inv_skus: Dict[str, float], moves: List[dict]) -> List[dict]:
+    """按库存 SKU 汇总：库存SKU / 款名 / 类型 / 当前库存 / 减扣数量 / 减扣后库存 / 备注。inv_skus: SKU → 当前库存（None=读不出数字）。"""
+    agg: Dict[str, dict] = {}
+    for m in moves:
+        a = agg.setdefault(m["库存SKU"], {"库存SKU": m["库存SKU"], "款名": m["款名"], "类型": m["类型"], "减扣数量": 0,
+                                         "来源卖家SKU": []})
+        a["减扣数量"] += m["数量"]
+        if m["卖家SKU"] not in a["来源卖家SKU"]:
+            a["来源卖家SKU"].append(m["卖家SKU"])
+    out = []
+    for sku in sorted(agg):
+        a = agg[sku]
+        cur = inv_skus.get(sku, "missing")
+        if cur == "missing":
+            note, before, after = "库存表里没有这个 SKU，没扣", None, None
+        elif cur is None:
+            note, before, after = "库存表里「当前库存」不是数字，没扣", None, None
+        else:
+            before, after = int(cur), int(cur) - a["减扣数量"]
+            note = "⚠ 减扣后为负" if after < 0 else ""
+        out.append({"库存SKU编码": sku, "款名称": a["款名"], "类型": a["类型"], "当前库存": before, "减扣数量": a["减扣数量"],
+                    "减扣后库存": after, "备注": note, "来源卖家SKU": ", ".join(a["来源卖家SKU"])})
+    return out
+
+
+# ───────────────────────── slip 赠品标注 ─────────────────────────
+def scan_page(pl_page) -> List[dict]:
+    """TikTok Packing Slip 的一页（pdfplumber page）→ 这一页上的 bundle 行 [{info, qty, how}]。
+    先按版面读（Seller SKU 列 + Qty 列，折行也能拼回来）；读不到表头才退回「整页文字里找」，数量按 1 算并标记。"""
+    words = pl_page.extract_words()
+    hits: List[dict] = []
+    qty_h = next((w for w in words if w["text"] == "Qty" and w["top"] < 120), None)
+    seller_h = next((w for w in words if w["text"] == "Seller" and w["top"] < 120), None)
+    if qty_h and seller_h:
+        band = [w for w in words if abs(w["top"] - seller_h["top"]) < 12 and w["x0"] > seller_h["x0"] + 10 and w["x0"] < qty_h["x0"]]
+        # Seller SKU 这一列的右边界：同一表头带上，Seller SKU 后面的下一个表头（Price）
+        price = next((w for w in band if w["text"] in ("Price", "SKU") and w["x0"] > seller_h["x0"] + 40), None)
+        left = seller_h["x0"] - 3
+        right = (price["x0"] - 6) if price else qty_h["x0"] - 6
+        total = next((w for w in words if w["text"] == "Qty" and w["top"] > qty_h["top"] + 5), None)
+        bottom = total["top"] if total else pl_page.height
+        qtys = sorted([w for w in words if w["x0"] >= qty_h["x0"] - 10 and re.fullmatch(r"\d{1,3}", w["text"])
+                       and qty_h["top"] + 2 < w["top"] < bottom - 2], key=lambda w: w["top"])
+        for i, q in enumerate(qtys):
+            y0 = q["top"] - 2
+            y1 = qtys[i + 1]["top"] - 2 if i + 1 < len(qtys) else bottom
+            cell = "".join(w["text"] for w in sorted(
+                (w for w in words if left <= w["x0"] < right and y0 <= w["top"] < y1), key=lambda w: (round(w["top"]), w["x0"])))
+            info = lookup(cell)
+            if info:
+                hits.append({"info": info, "qty": int(q["text"]), "how": "版面"})
+        if hits:
+            return hits
+    # 退路（表头没认出来时）：逐词找。「Xmas A-S」同一行连着写，或折行成「Xmas」/「A-S」（下一行同一列）都拼得回来；
+    # 数量读不到，按 1 算并标记，让人去看
+    for w in words:
+        if not re.match(r"(?i)^(xmas|cute|classic)", w["text"]):
+            continue
+        if _norm(w["text"]) in SELLER:
+            hits.append({"info": SELLER[_norm(w["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+            continue
+        for v in words:
+            same_line = abs(v["top"] - w["top"]) < 2 and 0 < v["x0"] - w["x1"] < 8
+            wrapped = abs(v["x0"] - w["x0"]) < 6 and 0 < v["top"] - w["top"] < 14
+            if (same_line or wrapped) and _norm(w["text"] + v["text"]) in SELLER:
+                hits.append({"info": SELLER[_norm(w["text"] + v["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+                break
+    return hits
+
+
+def mentions_bundle(pl_page) -> bool:
+    """这一页的商品名里写着 BUNDLE（不管卖家 SKU 认不认得）——和 scan_page 没读到对不上时，要人工核对。"""
+    return "BUNDLE" in (pl_page.extract_text() or "").upper()
+
+
+def gift_base(info: dict) -> str:
+    """这个 bundle 的固定赠品的款号（不带尺码），如 NPF021。"""
+    g = next(c for c in info["components"] if c["type"] == "固定赠品")
+    return g["sku"].rsplit("-", 1)[0].strip().upper()
+
+
+def load_locations(catalog_df) -> Dict[str, str]:
+    """产品图册（有 SKU、库位 两列）→ {款号: 库位}。库位没写的款号值是空字符串。"""
+    out: Dict[str, str] = {}
+    cols = {str(c).strip(): c for c in catalog_df.columns}
+    if "SKU" not in cols or "库位" not in cols:
+        raise ValueError("图册缺少「SKU」或「库位」列")
+    for sku, loc in zip(catalog_df[cols["SKU"]], catalog_df[cols["库位"]]):
+        k = str(sku).strip().upper().rsplit("-", 1)[0]
+        if k:
+            out[k] = "" if loc is None or str(loc) == "nan" else str(loc).strip()
+    return out
+
+
+def location_text(info: dict, locs: Dict[str, str] | None) -> str:
+    """固定赠品的库位文字。locs=None：没传图册。"""
+    if locs is None:
+        return "（没传图册，库位未知）"
+    loc = locs.get(gift_base(info))
+    if loc is None:
+        return "（图册里没有这款）"
+    return loc or "（图册没写库位）"
+
+
+def gift_lines(hits: List[dict], locs: Dict[str, str] | None = None) -> List[str]:
+    """一单里的 bundle 行 → slip 上要标的文字行：每个 bundle 一条「固定赠品 款名 尺码 ｜ 库位：xx」（件数>1 写 ×N），
+    最后合计一条「随机赠送一款」（总件数>1 写 ×N）。locs = 图册里的 {款号: 库位}（load_locations）。
+    例：一页上有 2 个不同的 bundle → 2 条固定赠品 + 「随机赠送一款 ×2」。"""
+    out, total = [], 0
+    for h in hits:
+        info, n = h["info"], h["qty"]
+        out.append(f"固定赠品：{info['fixed_gift']}  {size_of(info)}" + (f" ×{n}" if n != 1 else ""))
+        out.append(f"库位：{location_text(info, locs)}")      # slip 很窄，库位单独一行，不让一行折断
+        total += n
+    out.append(RANDOM_GIFT_TEXT + (f" ×{total}" if total != 1 else ""))
+    return out
+
+
+# ───────────────────────── 自动套用（不用记顺序）─────────────────────────
+# 目的：① 和 Bundle 页谁先谁后都不会错。做法：不在 ① 里加逻辑，而是在「今日文件」存进文件的那一刻（nv_core.put_file）
+# 触发 auto_sync：只要今天同时有「① 算好的库存」和 TikTok List，就用【① 的原始结果 + List 里的 bundle】算出一份
+# 「含 Bundle 的核算后库存」存进去（更新，② ③ 默认用最新的）。永远从 ① 的原始结果算，不会叠在已经扣过的那份上，所以不会重复扣；
+# 同样的输入（① 的文件 + bundle 明细）只会生成一次。
+_PARSE_CACHE: Dict[str, dict] = {}
+
+
+def parse_list(raw: bytes) -> dict:
+    import nv_parsers
+    k = hashlib.md5(raw).hexdigest()
+    if k not in _PARSE_CACHE:
+        _PARSE_CACHE[k] = nv_parsers.parse_tiktok_picking(raw)
+    return _PARSE_CACHE[k]
+
+
+def moves_from_lists(entries) -> Tuple[List[dict], List[dict], List[dict]]:
+    """今天的 TikTok List 们 → (扣减明细, bundle 订单, 认不出的行)。同一份 PDF 只算一次；同一行（订单号+SKU+数量）出现在两份里也只算一次。"""
+    moves, orders, unknown, seen_f, seen_r = [], [], [], set(), set()
+    for e in entries:
+        h = hashlib.md5(e["raw"]).hexdigest()
+        if h in seen_f:
+            continue
+        seen_f.add(h)
+        rows = []
+        for row in parse_list(e["raw"])["rows"]:
+            key = (tuple(sorted(row["订单号"])), _norm(row["Seller SKU"]), row["数量"])
+            if row["订单号"] and key in seen_r and (lookup(row["Seller SKU"]) or looks_like_bundle(row["Seller SKU"])):
+                continue
+            seen_r.add(key)
+            rows.append(row)
+        m, o, u = expand_list_rows(rows, e["name"])
+        moves += m
+        orders += o
+        unknown += u
+    return moves, orders, unknown
+
+
+def apply_to_inventory(inv_df, moves: List[dict]):
+    """库存表 DataFrame（有 SKU编码 / 当前库存）+ 扣减明细 → (新的库存表, 汇总 list)。库存表有重复 SKU 返回 (None, 汇总)。"""
+    import pandas as pd
+    inv = inv_df.copy()
+    sku = inv["SKU编码"].astype(str).str.strip().str.upper()
+    nums = pd.to_numeric(inv["当前库存"].astype(str).str.replace(",", "").str.strip(), errors="coerce")
+    stock = {s: (None if pd.isna(v) else float(v)) for s, v in zip(sku, nums) if s}
+    summary = settle(stock, moves)
+    if sku[sku.ne("")].duplicated().any():
+        return None, summary
+    red = {r["库存SKU编码"]: r["减扣数量"] for r in summary}
+    inv["当前库存"] = ["" if pd.isna(v) else str(int(v) - int(red.get(s, 0))) for s, v in zip(sku, nums)]
+    return inv, summary
+
+
+def relay(C, base: dict, moves: List[dict], source: str = "① + Bundle 算好的"):
+    """把「① 的原始结果 + bundle 扣减」存成含 Bundle 的核算后库存。同样的输入只存一次。返回 (新文件的 entry 或 None, 汇总, 说明)。"""
+    inv_df = C._csv_df(base["raw"])
+    if inv_df is None or "SKU编码" not in inv_df.columns or "当前库存" not in inv_df.columns:
+        return None, [], "库存表里没有 SKU编码 / 当前库存"
+    out, summary = apply_to_inventory(inv_df, moves)
+    if out is None:
+        return None, summary, "库存表里有重复的 SKU编码"
+    sig = json.dumps(sorted((m["库存SKU"], m["数量"]) for m in moves))
+    key = hashlib.md5((base["md5"] + sig).encode()).hexdigest()
+    for e in C.files_today("核算后库存"):
+        if e["meta"].get("bundle_key") == key:
+            return e, summary, "已经算过"
+    raw = out.to_csv(index=False).encode("utf-8-sig")
+    e = C.put_file("核算后库存", f"①+Bundle核算后库存_{C.today()[5:].replace('-', '')}.csv", raw, source=source,
+                   meta={"bundle": True, "bundle_key": key})
+    return e, summary, ""
+
+
+def auto_sync(C):
+    """存文件时自动调用（见 nv_core.put_file）：① 的结果和 List 都在 → 自动出含 Bundle 的库存。任何错误都不影响存文件。"""
+    base = next((e for e in C.files_today("核算后库存") if not e["meta"].get("bundle")), None)
+    lists = C.files_today("TikTok List")
+    if not base or not lists:
+        return
+    moves, _, _ = moves_from_lists(lists)
+    if moves:
+        relay(C, base, moves, source="① + Bundle 自动算好的")
