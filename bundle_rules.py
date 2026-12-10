@@ -163,13 +163,44 @@ def mentions_bundle(pl_page) -> bool:
     return "BUNDLE" in (pl_page.extract_text() or "").upper()
 
 
-def gift_lines(hits: List[dict]) -> List[str]:
-    """一单里的 bundle 行 → slip 上要标的文字行：每个 bundle 一条「固定赠品」（件数>1 写 ×N），最后合计一条「随机赠送一款」（总件数>1 写 ×N）。
+def gift_base(info: dict) -> str:
+    """这个 bundle 的固定赠品的款号（不带尺码），如 NPF021。"""
+    g = next(c for c in info["components"] if c["type"] == "固定赠品")
+    return g["sku"].rsplit("-", 1)[0].strip().upper()
+
+
+def load_locations(catalog_df) -> Dict[str, str]:
+    """产品图册（有 SKU、库位 两列）→ {款号: 库位}。库位没写的款号值是空字符串。"""
+    out: Dict[str, str] = {}
+    cols = {str(c).strip(): c for c in catalog_df.columns}
+    if "SKU" not in cols or "库位" not in cols:
+        raise ValueError("图册缺少「SKU」或「库位」列")
+    for sku, loc in zip(catalog_df[cols["SKU"]], catalog_df[cols["库位"]]):
+        k = str(sku).strip().upper().rsplit("-", 1)[0]
+        if k:
+            out[k] = "" if loc is None or str(loc) == "nan" else str(loc).strip()
+    return out
+
+
+def location_text(info: dict, locs: Dict[str, str] | None) -> str:
+    """固定赠品的库位文字。locs=None：没传图册。"""
+    if locs is None:
+        return "（没传图册，库位未知）"
+    loc = locs.get(gift_base(info))
+    if loc is None:
+        return "（图册里没有这款）"
+    return loc or "（图册没写库位）"
+
+
+def gift_lines(hits: List[dict], locs: Dict[str, str] | None = None) -> List[str]:
+    """一单里的 bundle 行 → slip 上要标的文字行：每个 bundle 一条「固定赠品 款名 尺码 ｜ 库位：xx」（件数>1 写 ×N），
+    最后合计一条「随机赠送一款」（总件数>1 写 ×N）。locs = 图册里的 {款号: 库位}（load_locations）。
     例：一页上有 2 个不同的 bundle → 2 条固定赠品 + 「随机赠送一款 ×2」。"""
     out, total = [], 0
     for h in hits:
         info, n = h["info"], h["qty"]
         out.append(f"固定赠品：{info['fixed_gift']}  {size_of(info)}" + (f" ×{n}" if n != 1 else ""))
+        out.append(f"库位：{location_text(info, locs)}")      # slip 很窄，库位单独一行，不让一行折断
         total += n
     out.append(RANDOM_GIFT_TEXT + (f" ×{total}" if total != 1 else ""))
     return out

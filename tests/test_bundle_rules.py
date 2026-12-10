@@ -43,8 +43,13 @@ def test_expand_and_settle():
 
 
 def test_gift_lines():
+    import pandas as pd
     hits = [{"info": BR.lookup("Cute A-M"), "qty": 1, "how": "版面"}, {"info": BR.lookup("Classic D-L"), "qty": 2, "how": "版面"}]
-    assert BR.gift_lines(hits) == ["固定赠品：Praline Tigress  M", "固定赠品：Snow Pixie  L ×2", "随机赠送一款 ×3"]
+    locs = BR.load_locations(pd.DataFrame({"SKU": ["NWF012", "NPJ014-S"], "库位": ["A-02-06", ""]}))
+    assert BR.gift_lines(hits, locs) == ["固定赠品：Praline Tigress  M", "库位：A-02-06",
+                                         "固定赠品：Snow Pixie  L ×2", "库位：（图册没写库位）", "随机赠送一款 ×3"]
+    assert BR.gift_lines(hits[:1], {})[1] == "库位：（图册里没有这款）"
+    assert BR.gift_lines(hits[:1])[1] == "库位：（没传图册，库位未知）"
 
 
 def _slip_with(seller_lines, qty):

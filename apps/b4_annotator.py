@@ -166,11 +166,22 @@ with col1:
 with col2:
     csv_file = C.file_input("B4G1", "B4 表（Lark 导出 CSV）", key="b4_csv", types=["csv"])
 C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
+# 12-10：Bundle 固定赠品要写库位 → 读产品图册（和 TK 拣货单用同一份；今天传过就自动带过来）
+catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
 import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加，贴在同一份 PDF 右上角）
 gift_files, gift_camp = gift_ui.inputs()
 
 if not (pdf_file and csv_file):
     st.stop()
+
+bundle_locs, bundle_loc_err = None, ""
+if catalog_file is not None:
+    try:
+        import io as _io
+        _cat = pd.read_csv(_io.BytesIO(catalog_file.getvalue()), dtype=str, encoding="utf-8-sig", keep_default_na=False)
+        bundle_locs = BR.load_locations(_cat)
+    except Exception as _e:  # noqa: BLE001
+        bundle_loc_err = f"{type(_e).__name__}: {_e}"
 
 # ── Parse CSV ──────────────────────────────────────────────────────────────
 df = pd.read_csv(csv_file, dtype=str).fillna("")
@@ -401,7 +412,7 @@ with st.spinner("正在匹配并标注..."):
             hits = [h for hs in page_hits.values() for h in hs]
             if hits:
                 bundle_orders.append((o, hits))
-                page_items.setdefault(o["stamp_page"], []).extend((t, YELLOW) for t in BR.gift_lines(hits))
+                page_items.setdefault(o["stamp_page"], []).extend((t, YELLOW) for t in BR.gift_lines(hits, bundle_locs))
                 if sum(1 for hs in page_hits.values() if hs) > 1:
                     bundle_multi.append(o)
             elif any(BR.mentions_bundle(pl_pages[p]) for p in o["pages"]):
@@ -416,7 +427,7 @@ with st.spinner("正在匹配并标注..."):
             hits = BR.scan_page(pl_pages[pno - 1])
             if hits:
                 bundle_noid.append((pno, hits))
-                page_items.setdefault(pno - 1, []).extend((t, YELLOW) for t in BR.gift_lines(hits))
+                page_items.setdefault(pno - 1, []).extend((t, YELLOW) for t in BR.gift_lines(hits, bundle_locs))
             elif BR.mentions_bundle(pl_pages[pno - 1]):
                 bundle_noid.append((pno, []))
                 page_items.setdefault(pno - 1, []).append(
@@ -490,6 +501,22 @@ if bundle_multi:
     nvr.check(f"Bundle：{len(bundle_multi)} 单的 bundle 分在好几页上", "可能是订单跨页，也可能是同一单 slip 打印了两遍，赠品数量可能多算。",
               detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_multi]),
               fix="看这几单实际买了几个 bundle，赠品标得不对的手动改。")
+if bundle_orders or bundle_noid:
+    _gifts = {h["info"]["seller_sku"]: h["info"] for _, hs in bundle_orders for h in hs}
+    for _, hs in bundle_noid:
+        for h in hs:
+            _gifts[h["info"]["seller_sku"]] = h["info"]
+    _bad = [(i["fixed_gift"], BR.location_text(i, bundle_locs)) for i in _gifts.values()
+            if BR.location_text(i, bundle_locs).startswith("（")]
+    if bundle_loc_err:
+        nvr.check("Bundle 固定赠品的库位没写：产品图册读不了", bundle_loc_err, level="bad",
+                  fix="从 Lark 产品图册重新导出 CSV（要有 SKU、库位 两列）。")
+    elif bundle_locs is None:
+        nvr.check("Bundle 固定赠品的库位没写：没有传产品图册", "slip 上的固定赠品库位写的是「（没传图册，库位未知）」。", level="bad",
+                  fix="把产品图册 CSV 传进来（TK 拣货单那份也行）后重新生成。")
+    elif _bad:
+        nvr.check("Bundle 固定赠品在图册里没有库位", "；".join(f"{n}：{t}" for n, t in sorted(set(_bad))), level="bad",
+                  fix="去 Lark 产品图册补上这几款的库位，重新导出后再生成；或者手写库位。")
 if bundle_orders:
     _fb = [(o, h) for o, hs in bundle_orders for h in hs if h["how"] != "版面"]
     if _fb:
