@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import sys
 import threading
 import zipfile
 from datetime import datetime
@@ -532,7 +533,14 @@ def put_file(kind, name, raw, source="上传", meta=None):
         lst.append(e)
         lst[:] = [x for x in lst if x["day"] == e["day"]][-20:]
         nv_store.save_file(e)          # 另存一份到 Lark，重启不丢
-        return e
+    # 12-10 Bundle：① 的库存和 TikTok List 谁先存都行，两样齐了就自动出一份含 Bundle 扣减的库存（见 bundle_rules.auto_sync）
+    if kind in ("核算后库存", "TikTok List") and not (meta or {}).get("bundle"):
+        try:
+            import bundle_rules
+            bundle_rules.auto_sync(sys.modules[__name__])
+        except Exception:  # noqa: BLE001
+            pass
+    return e
 
 
 def files_today(kind=None):
@@ -628,6 +636,8 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
             msg = f"今天已有，直接用。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
             if k == "核算后库存":
                 msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
+                if cands[pick]["meta"].get("bundle"):
+                    msg = "用 ① 算好的结果，<b>已经扣过 Bundle</b>。粘回 Lark 的是「Bundle 库存扣减」页那一列。"
             if k == "B链核算后库存":
                 msg = "用「B 链库存扣减」刚算好的结果。<b>记得也把它粘回 Lark 的 B 链库存表</b>。"
             hint(msg)

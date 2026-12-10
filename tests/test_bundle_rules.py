@@ -44,7 +44,7 @@ def test_expand_and_settle():
 
 def test_gift_lines():
     hits = [{"info": BR.lookup("Cute A-M"), "qty": 1, "how": "版面"}, {"info": BR.lookup("Classic D-L"), "qty": 2, "how": "版面"}]
-    assert BR.gift_lines(hits) == ["固定赠品：Praline Tigress  M", "随机赠送一款", "固定赠品：Snow Pixie  L ×2", "随机赠送一款 ×2"]
+    assert BR.gift_lines(hits) == ["固定赠品：Praline Tigress  M", "固定赠品：Snow Pixie  L ×2", "随机赠送一款 ×3"]
 
 
 def _slip_with(seller_lines, qty):
@@ -150,6 +150,43 @@ def test_list_unknown_by_name():
             {"页码": 1, "商品": "NailVesta ACAI BLOOM", "款式(SKU列)": "", "Seller SKU": "NOF027-M", "数量": 1, "订单号": ["2"]}]
     moves, orders, unknown = BR.expand_list_rows(rows)
     assert not moves and len(unknown) == 1 and unknown[0]["Seller SKU"] == "SKU-123"
+
+
+def test_auto_sync_any_order():
+    """① 的库存和 TikTok List 谁先存都行；永远从 ① 原始结果算，不叠加；同样输入只存一次。需要 streamlit。"""
+    import pandas as pd
+    import nv_core as C
+    inv = pd.DataFrame([{"产品名称": "t", "SKU编码": s, "当前库存": "20"} for s in
+                        ("NIF002-S", "NOF066-S", "NOJ050-S", "NOF019-S", "NPF021-S")])
+
+    def f1(x):
+        d = inv.copy()
+        d.loc[d["SKU编码"] == "NIF002-S", "当前库存"] = str(x)
+        return d.to_csv(index=False).encode("utf-8-sig")
+    fake = {}
+    BR.parse_list = lambda raw: fake[raw]
+
+    def L(tag, sku, qty, oid):
+        raw = tag.encode()
+        fake[raw] = {"expected_total": qty, "rows": [{"页码": 1, "商品": "x", "款式(SKU列)": "", "Seller SKU": sku, "数量": qty, "订单号": [oid]}]}
+        return raw
+
+    def st():
+        fs = C.files_today("核算后库存")
+        d = pd.read_csv(io.BytesIO(fs[0]["raw"]), dtype=str)
+        return len(fs), bool(fs[0]["meta"].get("bundle")), d.set_index("SKU编码")["当前库存"].to_dict()
+    reset = C._store()["files"].clear
+    reset(); C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); C.put_file("核算后库存", "x", f1(30))      # List 先
+    n, b, d = st(); assert b and d["NIF002-S"] == "28" and d["NPF021-S"] == "18", d
+    reset(); C.put_file("核算后库存", "x", f1(30)); assert st()[:2] == (1, False)                                  # ① 先，还没 List
+    C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); assert st()[2]["NIF002-S"] == "28"
+    C.put_file("核算后库存", "x2", f1(25)); assert st()[2]["NIF002-S"] == "23"                                      # ① 重跑：不叠加
+    C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); assert st()[2]["NIF002-S"] == "22"                  # 又来一批
+    n0 = st()[0]; C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); assert st()[0] == n0                   # 同样的不重复生成
+    reset(); C.put_file("TikTok List", "n", L("n", "NOF067-S", 1, "9")); C.put_file("核算后库存", "x", f1(30))    # 没 bundle：什么都不做
+    assert st()[:2] == (1, False)
+    reset(); C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); C.put_file("TikTok List", "a2", L("a2", "XmasA-S", 2, "1"))
+    C.put_file("核算后库存", "x", f1(30)); assert st()[2]["NIF002-S"] == "28"                                       # 同一单出现在两份 List：只扣一次
 
 
 if __name__ == "__main__":

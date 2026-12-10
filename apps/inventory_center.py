@@ -197,6 +197,18 @@ no_sku = moves[~moves["SKU"].isin(inv.skus)] if len(moves) else moves
 if len(no_sku):
     nvr.check("这些 SKU 库存表里没有这一行 → 没加减", detail=no_sku, fix="库存表补上这个 SKU 后重跑。")
 
+# 12-10 Bundle 提醒（只是提示，不参与计算）：List 里有 Bundle 订单时，① 这一列不含它们的扣减
+try:
+    import bundle_rules as _BR
+    _bm, _bo, _bu = _BR.moves_from_lists([e for e in chosen if e["kind"] == "TikTok List"])
+    if _bo or _bu:
+        nvr.check(f"今天有 {sum(o['件数'] for o in _bo)} 个 Bundle 订单：① 这一列<b>不含</b> Bundle 的扣减",
+                  "Bundle 在「Bundle 库存扣减」页单独扣（程序已自动算好含 Bundle 的库存，② ③ 会直接用）。"
+                  "粘回 Lark 时请用那一页的那一列，不要粘这页的。", level="bad",
+                  fix="去「Bundle 库存扣减」页，复制「核算后库存」那一列粘回 Lark。")
+except Exception:  # noqa: BLE001
+    pass
+
 n_add, n_sub = int(inv_out["加回"].sum()), int(inv_out["扣减"].sum())
 nvr.done(f"核算完成：{T:%m/%d}　加回 {n_add} 件　扣减 {n_sub} 件　涉及 {int((net != 0).sum())} 个 SKU",
          "· 核算后库存 = 核算前 + 加回 − 扣减")

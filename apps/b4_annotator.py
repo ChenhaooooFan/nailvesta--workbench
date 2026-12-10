@@ -494,7 +494,7 @@ if bundle_orders:
                   "slip 版面和平时不一样，Seller SKU 那一列没定位到。", level="warn",
                   detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "卖家SKU": h["info"]["seller_sku"]} for o, h in _fb]),
                   fix="看这几页的数量，件数不是 1 的手动改。")
-    nvr.done("Bundle 赠品已标注", f"{len(bundle_orders)} 单：每单 1 条「固定赠品」+ 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
+    nvr.done("Bundle 赠品已标注", f"{len(bundle_orders)} 单：每个 bundle 1 条「固定赠品」+ 合计 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "链接": h["info"]["link"],
                                    "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
                                    "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}

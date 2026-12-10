@@ -13,6 +13,7 @@ NailVesta Bundle 链接 · 规则（12/10 上架的 3 个 bundle 链接：Christ
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -163,11 +164,95 @@ def mentions_bundle(pl_page) -> bool:
 
 
 def gift_lines(hits: List[dict]) -> List[str]:
-    """一单里的 bundle 行 → slip 上要标的文字行：固定赠品 + 随机赠送一款（件数>1 时写 ×N）。"""
-    out = []
+    """一单里的 bundle 行 → slip 上要标的文字行：每个 bundle 一条「固定赠品」（件数>1 写 ×N），最后合计一条「随机赠送一款」（总件数>1 写 ×N）。
+    例：一页上有 2 个不同的 bundle → 2 条固定赠品 + 「随机赠送一款 ×2」。"""
+    out, total = [], 0
     for h in hits:
         info, n = h["info"], h["qty"]
-        x = f" ×{n}" if n != 1 else ""
-        out.append(f"固定赠品：{info['fixed_gift']}  {size_of(info)}{x}")
-        out.append(f"{RANDOM_GIFT_TEXT}{x}")
+        out.append(f"固定赠品：{info['fixed_gift']}  {size_of(info)}" + (f" ×{n}" if n != 1 else ""))
+        total += n
+    out.append(RANDOM_GIFT_TEXT + (f" ×{total}" if total != 1 else ""))
     return out
+
+
+# ───────────────────────── 自动套用（不用记顺序）─────────────────────────
+# 目的：① 和 Bundle 页谁先谁后都不会错。做法：不在 ① 里加逻辑，而是在「今日文件」存进文件的那一刻（nv_core.put_file）
+# 触发 auto_sync：只要今天同时有「① 算好的库存」和 TikTok List，就用【① 的原始结果 + List 里的 bundle】算出一份
+# 「含 Bundle 的核算后库存」存进去（更新，② ③ 默认用最新的）。永远从 ① 的原始结果算，不会叠在已经扣过的那份上，所以不会重复扣；
+# 同样的输入（① 的文件 + bundle 明细）只会生成一次。
+_PARSE_CACHE: Dict[str, dict] = {}
+
+
+def parse_list(raw: bytes) -> dict:
+    import nv_parsers
+    k = hashlib.md5(raw).hexdigest()
+    if k not in _PARSE_CACHE:
+        _PARSE_CACHE[k] = nv_parsers.parse_tiktok_picking(raw)
+    return _PARSE_CACHE[k]
+
+
+def moves_from_lists(entries) -> Tuple[List[dict], List[dict], List[dict]]:
+    """今天的 TikTok List 们 → (扣减明细, bundle 订单, 认不出的行)。同一份 PDF 只算一次；同一行（订单号+SKU+数量）出现在两份里也只算一次。"""
+    moves, orders, unknown, seen_f, seen_r = [], [], [], set(), set()
+    for e in entries:
+        h = hashlib.md5(e["raw"]).hexdigest()
+        if h in seen_f:
+            continue
+        seen_f.add(h)
+        rows = []
+        for row in parse_list(e["raw"])["rows"]:
+            key = (tuple(sorted(row["订单号"])), _norm(row["Seller SKU"]), row["数量"])
+            if row["订单号"] and key in seen_r and (lookup(row["Seller SKU"]) or looks_like_bundle(row["Seller SKU"])):
+                continue
+            seen_r.add(key)
+            rows.append(row)
+        m, o, u = expand_list_rows(rows, e["name"])
+        moves += m
+        orders += o
+        unknown += u
+    return moves, orders, unknown
+
+
+def apply_to_inventory(inv_df, moves: List[dict]):
+    """库存表 DataFrame（有 SKU编码 / 当前库存）+ 扣减明细 → (新的库存表, 汇总 list)。库存表有重复 SKU 返回 (None, 汇总)。"""
+    import pandas as pd
+    inv = inv_df.copy()
+    sku = inv["SKU编码"].astype(str).str.strip().str.upper()
+    nums = pd.to_numeric(inv["当前库存"].astype(str).str.replace(",", "").str.strip(), errors="coerce")
+    stock = {s: (None if pd.isna(v) else float(v)) for s, v in zip(sku, nums) if s}
+    summary = settle(stock, moves)
+    if sku[sku.ne("")].duplicated().any():
+        return None, summary
+    red = {r["库存SKU编码"]: r["减扣数量"] for r in summary}
+    inv["当前库存"] = ["" if pd.isna(v) else str(int(v) - int(red.get(s, 0))) for s, v in zip(sku, nums)]
+    return inv, summary
+
+
+def relay(C, base: dict, moves: List[dict], source: str = "① + Bundle 算好的"):
+    """把「① 的原始结果 + bundle 扣减」存成含 Bundle 的核算后库存。同样的输入只存一次。返回 (新文件的 entry 或 None, 汇总, 说明)。"""
+    inv_df = C._csv_df(base["raw"])
+    if inv_df is None or "SKU编码" not in inv_df.columns or "当前库存" not in inv_df.columns:
+        return None, [], "库存表里没有 SKU编码 / 当前库存"
+    out, summary = apply_to_inventory(inv_df, moves)
+    if out is None:
+        return None, summary, "库存表里有重复的 SKU编码"
+    sig = json.dumps(sorted((m["库存SKU"], m["数量"]) for m in moves))
+    key = hashlib.md5((base["md5"] + sig).encode()).hexdigest()
+    for e in C.files_today("核算后库存"):
+        if e["meta"].get("bundle_key") == key:
+            return e, summary, "已经算过"
+    raw = out.to_csv(index=False).encode("utf-8-sig")
+    e = C.put_file("核算后库存", f"①+Bundle核算后库存_{C.today()[5:].replace('-', '')}.csv", raw, source=source,
+                   meta={"bundle": True, "bundle_key": key})
+    return e, summary, ""
+
+
+def auto_sync(C):
+    """存文件时自动调用（见 nv_core.put_file）：① 的结果和 List 都在 → 自动出含 Bundle 的库存。任何错误都不影响存文件。"""
+    base = next((e for e in C.files_today("核算后库存") if not e["meta"].get("bundle")), None)
+    lists = C.files_today("TikTok List")
+    if not base or not lists:
+        return
+    moves, _, _ = moves_from_lists(lists)
+    if moves:
+        relay(C, base, moves, source="① + Bundle 自动算好的")

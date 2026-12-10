@@ -28,7 +28,8 @@ def _parse_tk(raw: bytes):
 
 
 C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链接（卖家 SKU 如 <b>Xmas A-S、Cute B-M、Classic C-L</b>）。"
-       "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。<b>请在 ① 库存扣减中心算完之后再来这页。</b>")
+       "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。"
+       "<b>不用记先后顺序</b>：① 的库存和 TikTok List 都在今日文件里时，程序会自动算好含 Bundle 的库存（② ③ 直接用）；这页用来看明细、复制要粘回 Lark 的那一列。")
 
 # ───────────────────────── 1. 文件 ─────────────────────────
 st.markdown("<div class='nv-flabel'>TikTok List（和 ① 用同一批，勾上的都会算）</div>", unsafe_allow_html=True)
@@ -146,18 +147,12 @@ if n_rand:
               fix="随机赠品算在 ① 的「其它出库扣减」里（登记款式 + 尺码），别在这页重复扣。", level="idle")
 
 # ───────────────────────── 3. 结果 ─────────────────────────
-after_col = []
-red = dict(zip(sdf["库存SKU编码"], sdf["减扣数量"]))
-for s, v in zip(inv["SKU"], nums):
-    after_col.append("" if pd.isna(v) else str(int(v) - int(red.get(s, 0))))
-col_text = "\n".join(after_col)
-out_df = inv_df.copy()
-out_df["当前库存"] = after_col
-
-relay_ok = from_step1 and bool(moves) and not nvr.blocked and len(out_df) == len(inv_df)
+# 含 Bundle 的库存：永远从 ① 的原始结果算（不会叠在已经扣过的那份上）；同样的输入只存一次
+out_df, _ = BR.apply_to_inventory(inv_df, moves) if moves else (inv_df, [])
+col_text = "\n".join(out_df["当前库存"].astype(str)) if out_df is not None else ""
+relay_ok = from_step1 and bool(moves) and not nvr.blocked and out_df is not None
 if relay_ok:
-    C.put_file("核算后库存", f"①+Bundle核算后库存_{C.today()[5:].replace('-', '')}.csv", out_df.to_csv(index=False).encode("utf-8-sig"),
-               source="① + Bundle 算好的", meta={"bundle": True})
+    BR.relay(C, base, moves)
 
 xls = io.BytesIO()
 with pd.ExcelWriter(xls, engine="openpyxl") as w:
@@ -176,12 +171,12 @@ with REPORT_SLOT:
                     (f"{len(neg)}", "个 SKU 算完是负数", "bad" if len(neg) else "ok"),
                     (f"{n_rand}", "个随机赠品要另扣", "warn" if n_rand else "ok")])
             if from_step1:
-                C.action_card(f"把核算后库存粘回 Lark（{len(out_df)} 行）",
-                              "这一列 = ① 的结果再扣 Bundle，<b>粘这一列，不要再粘 ① 那一列</b>（已粘过的话，粘这一列覆盖）。"
-                              "<br>已经自动交给 ② ③。<b>如果之后又重新跑了 ①，要回这页再点一次</b>（①的新结果不含 Bundle）。")
+                C.action_card(f"把核算后库存粘回 Lark（{len(inv_df)} 行）",
+                              "这一列 = ① 的结果再扣 Bundle，<b>粘这一列，不要粘 ① 页面上的那一列</b>（已经粘过 ① 的话，粘这一列覆盖）。"
+                              "<br>已经自动交给 ② ③。之后重新跑 ① 也没关系，程序会自动重新套上 Bundle，回这页再复制一次最新的就行。")
                 b1, b2 = st.columns([1.2, 1.2], vertical_alignment="center")
                 with b1:
-                    C.copy_button(col_text, f"复制核算后库存（{len(out_df)} 行）", key="bd", primary=True)
+                    C.copy_button(col_text, f"复制核算后库存（{len(inv_df)} 行）", key="bd", primary=True)
                 b2.download_button("下载 Bundle 扣减记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
                                    file_name=f"Bundle库存扣减_{C.today()}.xlsx",
                                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
