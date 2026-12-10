@@ -138,7 +138,8 @@ if len(neg):
 n_orders = sum(o["件数"] for o in orders)
 n_rand = sum(o["随机赠品"] for o in orders)
 if not moves:
-    nvr.done("这批 List 里没有 bundle 订单", "没有要扣的，库存不变。")
+    nvr.check("本次没有识别到 Bundle 订单", f"这次用了 {len(recon)} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic），库存不变。",
+              fix="如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
 else:
     nvr.done(f"Bundle 扣减完成：{n_orders} 个 bundle，共扣 {int(sdf['减扣数量'].sum())} 件，涉及 {len(sdf)} 个 SKU",
              "每个 bundle = 4 款同尺码指甲 + 1 款固定赠品")

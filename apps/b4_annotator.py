@@ -472,6 +472,9 @@ if pages_no_oid:
               detail=pd.DataFrame({"slip页码": pages_no_oid}),
               fix="确认上传的是 TikTok 导出的 packing slip 原件（不是扫描件 / 截图）；这几页人工对一下 B4 表。")
 
+if not (bundle_orders or bundle_unread or bundle_noid):
+    nvr.check("本次 slip 没有识别到 Bundle 订单", f"这份 slip（{len(pl_pages)} 页）上没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic），没有标 Bundle 赠品。",
+              fix="如果这批其实有 Bundle 订单，确认上传的是 TikTok Packing Slip 原件。")
 if bundle_noid:
     nvr.check(f"Bundle：slip 有 {len(bundle_noid)} 页读不到 Order ID，但上面有 Bundle 商品",
               "赠品已按这一页的卖家 SKU 标上（读不到卖家 SKU 的贴了橙色提醒），但订单对不上，页面可能不完整。", level="bad",
@@ -494,7 +497,7 @@ if bundle_orders:
                   "slip 版面和平时不一样，Seller SKU 那一列没定位到。", level="warn",
                   detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "卖家SKU": h["info"]["seller_sku"]} for o, h in _fb]),
                   fix="看这几页的数量，件数不是 1 的手动改。")
-    nvr.done("Bundle 赠品已标注", f"{len(bundle_orders)} 单：每个 bundle 1 条「固定赠品」+ 合计 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
+    nvr.done(f"本次识别到 {sum(h['qty'] for _, hs in bundle_orders for h in hs)} 个 Bundle（{len(bundle_orders)} 单），赠品已标注", f"{len(bundle_orders)} 单：每个 bundle 1 条「固定赠品」+ 合计 1 条「{BR.RANDOM_GIFT_TEXT}」（随机款由人工挑，库存另行扣）",
              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "链接": h["info"]["link"],
                                    "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
                                    "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}
