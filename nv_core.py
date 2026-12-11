@@ -913,5 +913,16 @@ def fetch_all_from_lark(kinds=None):
     return errs
 
 
+@st.cache_data(show_spinner=False, max_entries=400)
+def pdf_page_png(pdf_bytes: bytes, page_idx: int, zoom: float = 1.8) -> bytes:
+    """预览用：把 PDF 的某一页画成 PNG（同一份 PDF 同一页只画一次）。"""
+    import fitz
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return doc[page_idx].get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False).tobytes("png")
+    finally:
+        doc.close()
+
+
 def fmt_time(dt) -> str:
     return dt.strftime("%H:%M")

@@ -255,6 +255,13 @@ def decide(slip: Dict[str, SlipOrder], orders: Dict[str, Order], camp: Campaign)
     for oid, so in slip.items():
         o = orders.get(oid)
         if o is None:
+            # 12-11 修：slip 上自己写着下单时间、而且不在活动期 → 不管订单表有没有这单都不送，不用贴「请核对」
+            if so.created is not None and not (camp.start <= so.created.date() <= camp.end):
+                d = Decision(oid, NO, f"不在活动期（slip 上 {so.created:%m/%d %H:%M} 下单；订单表里没这单）",
+                             created=so.created, created_src="slip")
+                d.in_window = False
+                out[oid] = d
+                continue
             out[oid] = Decision(oid, CHECK, "订单表里找不到这一单（订单表时间范围没盖住？）",
                                 label=f"{camp.gift}？订单表里没这单，请核对", created=so.created, created_src="slip")
             continue
