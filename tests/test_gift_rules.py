@@ -56,6 +56,18 @@ def test_rules():
     assert d["999999999999999999"].label.endswith("请核对")
 
 
+def test_missing_order_outside_window_by_slip_time():
+    """订单表里没有这单，但 slip 上的下单时间不在活动期 → 不送、不贴「请核对」；在活动期内的照旧请核对。"""
+    orders = G.parse_orders([export([("300000000000000001", "60.00", "0", "12/09/2026 10:00:00 AM")])])
+    slip = {"300000000000000002": G.SlipOrder("300000000000000002", [0], "T1", "b", datetime(2026, 12, 20, 9), 0),
+            "300000000000000003": G.SlipOrder("300000000000000003", [1], "T2", "b", datetime(2026, 12, 10, 9), 1),
+            "300000000000000004": G.SlipOrder("300000000000000004", [2], "T3", "b", None, 2)}
+    d = G.decide(slip, orders, CAMP)
+    assert d["300000000000000002"].verdict == "不送" and d["300000000000000002"].label == ""
+    assert d["300000000000000003"].verdict == "待核对" and d["300000000000000003"].label.endswith("请核对")
+    assert d["300000000000000004"].verdict == "待核对"
+
+
 def test_merged_package():
     tr = {"200000000000000001": "SAME1", "200000000000000002": "SAME1"}
     a, b = "200000000000000001", "200000000000000002"
@@ -130,3 +142,26 @@ if __name__ == "__main__":
             fn()
             print("ok", name)
     print("全部通过")
+
+
+def test_plan_no_match_lists_orders():
+    """订单表一单都对不上这批 slip：不贴笔，汇报栏那一条要逐单列出 slip 第几页和 Order ID。"""
+    import io as _io
+    import fitz
+    import gift_ui
+    from nv_report import Report
+    doc = fitz.open()
+    oids = ["400000000000000001", "400000000000000002", "400000000000000003"]
+    for i, o in enumerate(oids):
+        p = doc.new_page(width=288, height=432)
+        p.insert_text((10, 30), f"Order ID: {o}", fontsize=7)
+        p.insert_text((10, 40), f"Tracking number: T{i:06d}", fontsize=7)
+        p.insert_text((10, 50), f"Buyer ID: buyer{i}", fontsize=7)
+    pdf = doc.tobytes()
+    raw = export([("100000000000000009", "60.00", "0", "12/09/2026 10:00:00 AM")]).to_csv(index=False).encode()
+    f = _io.BytesIO(raw); f.name = "orders.csv"
+    nvr = Report("test")
+    assert gift_ui.plan(pdf, [f], CAMP, nvr) is None
+    item = [c for c in nvr.checks if "一单都对不上" in c.title][0]
+    det = item.detail
+    assert list(det["Order ID"]) == oids and list(det["slip页码"]) == ["1", "2", "3"], det
