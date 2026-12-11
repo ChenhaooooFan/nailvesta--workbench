@@ -45,15 +45,17 @@ CATALOG = [
     dict(key="glue", name="小米胶", en="Air-Dry Nail Glue", unit="件", per_order=1,
          skus=["NAG001"], pats=[r"air[\s-]*dry", r"nail\s*glue", r"^\s*glue\s*$", r"小米胶"],
          tiktok_ids=["1732890040479486381", "1732890101581910445"]),
-    # 12-11：圣诞礼盒（Christmas bundle 订单的包装盒，不单独卖）。internal=True：没有对外 SKU / TikTok 链接，
-    # 只在 B 链库存表里占一行，只按库存表里的名字认；订单、水单、拣货单里出现的名字不会被当成它。
-    # 在 Lark B 链库存表里加一行：产品名称写「圣诞礼盒」（SKU 编码可空）。要用 SKU 的话把 skus 填上。
+    # 12-11：圣诞礼盒（Christmas bundle 订单的包装盒，不单独卖，SKU NGB001）。internal=True：不上 TikTok，
+    # 只在 B 链库存表里占一行。库存表按 SKU 编码 NGB001 认；SKU 编码空着时按产品名称「圣诞礼盒」认
+    # （名字只在读库存表时认；订单、水单、拣货单里出现的名字不会被当成它）。
     dict(key="xmas_box", name="圣诞礼盒", en="Christmas Gift Box", unit="个", per_order=1, internal=True,
-         skus=[], pats=[r"圣诞礼盒", r"christmas\s*gift\s*box"], tiktok_ids=[]),
+         skus=["NGB001"], pats=[r"圣诞礼盒", r"christmas\s*gift\s*box"], tiktok_ids=[]),
 ]
 
 BY_KEY = {p["key"]: p for p in CATALOG}
-SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"]}
+# 订单 / 水单 / 拣货单里认 SKU 用：不含内部耗材（圣诞礼盒 NGB001 只在 B 链库存表里认）
+SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"] if not p.get("internal")}
+_ALL_SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"]}
 ALL_SKUS = sorted(SKU_TO_KEY)
 # 拣货单「B链产品」分区用的显示名
 PICKING_NAMES = {s: f"{BY_KEY[k]['name']} {BY_KEY[k]['en']}" for s, k in SKU_TO_KEY.items()}
@@ -65,11 +67,13 @@ _ALL_PATS = [(p["key"], re.compile("|".join(p["pats"]), re.I)) for p in CATALOG]
 ACCESSORY_RE = re.compile(r"\b(storage|binder|box|pen|glue|kit|clipper|toolkits?|organizer|oil|remover)\b", re.I)
 
 
-def keys_in_sku(text) -> List[str]:
-    """一段 SKU 文字里出现的全部 B 链商品（组合 SKU 也能拆，如 NPF027NRP001-M → 卸甲笔）。"""
+def keys_in_sku(text, include_internal: bool = False) -> List[str]:
+    """一段 SKU 文字里出现的全部 B 链商品（组合 SKU 也能拆，如 NPF027NRP001-M → 卸甲笔）。
+    include_internal=True 才会认内部耗材的 SKU（圣诞礼盒 NGB001）——只有 B 链库存表读行时用。"""
     out = []
+    m = _ALL_SKU_TO_KEY if include_internal else SKU_TO_KEY
     for tok in _SKU_TOKEN.findall(str(text or "").upper()):
-        k = SKU_TO_KEY.get(tok)
+        k = m.get(tok)
         if k:
             out.append(k)
     return out

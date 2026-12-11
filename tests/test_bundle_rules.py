@@ -207,6 +207,15 @@ def test_xmas_box_catalog():
                        "SKU编码": ["NVT001", ""], "当前库存": ["100", "50"]})
     inv = B.BChainInventory(df, "当前库存")
     assert inv.row_of["xmas_box"] == 1 and not inv.unknown_rows and "xmas_box" not in inv.missing
+    # 12-11：SKU 编码写 NGB001 也认（产品名称随便写）
+    df2 = pd.DataFrame({"产品英文名": ["Toolkits", "Gift Box"], "产品名称": ["工具包", "礼盒"],
+                        "SKU编码": ["NVT001", "NGB001"], "当前库存": ["100", "50"]})
+    inv2 = B.BChainInventory(df2, "当前库存")
+    assert inv2.row_of["xmas_box"] == 1 and not inv2.unknown_rows and not inv2.dup_keys
+    assert "xmas_box" not in {k for k in B.tk_stock_map(df2)[0]}
+    # NGB001 只在库存表里认；订单 / 水单 / 拣货单里出现不会被当成卖出的 B 链商品
+    assert BC.keys_in_sku("NGB001") == [] and BC.keys_in_sku("NGB001", True) == ["xmas_box"]
+    assert "NGB001" not in BC.ALL_SKUS and "NGB001" not in BC.PICKING_NAMES
     import pandas as pd
     moves = pd.DataFrame([{"key": "xmas_box", "数量": -1}, {"key": "xmas_box", "数量": -1}])
     out = B.settle(inv, moves)
