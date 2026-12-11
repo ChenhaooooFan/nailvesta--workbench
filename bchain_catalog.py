@@ -45,6 +45,11 @@ CATALOG = [
     dict(key="glue", name="小米胶", en="Air-Dry Nail Glue", unit="件", per_order=1,
          skus=["NAG001"], pats=[r"air[\s-]*dry", r"nail\s*glue", r"^\s*glue\s*$", r"小米胶"],
          tiktok_ids=["1732890040479486381", "1732890101581910445"]),
+    # 12-11：圣诞礼盒（Christmas bundle 订单的包装盒，不单独卖）。internal=True：没有对外 SKU / TikTok 链接，
+    # 只在 B 链库存表里占一行，只按库存表里的名字认；订单、水单、拣货单里出现的名字不会被当成它。
+    # 在 Lark B 链库存表里加一行：产品名称写「圣诞礼盒」（SKU 编码可空）。要用 SKU 的话把 skus 填上。
+    dict(key="xmas_box", name="圣诞礼盒", en="Christmas Gift Box", unit="个", per_order=1, internal=True,
+         skus=[], pats=[r"圣诞礼盒", r"christmas\s*gift\s*box"], tiktok_ids=[]),
 ]
 
 BY_KEY = {p["key"]: p for p in CATALOG}
@@ -54,7 +59,8 @@ ALL_SKUS = sorted(SKU_TO_KEY)
 PICKING_NAMES = {s: f"{BY_KEY[k]['name']} {BY_KEY[k]['en']}" for s, k in SKU_TO_KEY.items()}
 
 _SKU_TOKEN = re.compile(r"[A-Z]{2,3}\d{3,4}")
-_PATS = [(p["key"], re.compile("|".join(p["pats"]), re.I)) for p in CATALOG]
+_PATS = [(p["key"], re.compile("|".join(p["pats"]), re.I)) for p in CATALOG if not p.get("internal")]
+_ALL_PATS = [(p["key"], re.compile("|".join(p["pats"]), re.I)) for p in CATALOG]
 # 「看起来像配件」的宽松判断：认不出具体是哪个时，用来提醒人工看一眼，不用来扣库存
 ACCESSORY_RE = re.compile(r"\b(storage|binder|box|pen|glue|kit|clipper|toolkits?|organizer|oil|remover)\b", re.I)
 
@@ -81,11 +87,12 @@ def key_by_id(*ids) -> Optional[str]:
     return None
 
 
-def key_by_name(text) -> Optional[str]:
+def key_by_name(text, include_internal: bool = False) -> Optional[str]:
+    """按名字认。include_internal=True 才会认内部耗材（圣诞礼盒）——只有 B 链库存表读行时用。"""
     s = str(text or "")
     if not s.strip():
         return None
-    for key, pat in _PATS:
+    for key, pat in (_ALL_PATS if include_internal else _PATS):
         if pat.search(s):
             return key
     return None

@@ -157,6 +157,104 @@ def test_list_unknown_by_name():
     assert not moves and len(unknown) == 1 and unknown[0]["Seller SKU"] == "SKU-123"
 
 
+def _row(sku, qty, oids, page=1):
+    return {"页码": page, "商品": "x", "款式(SKU列)": "", "Seller SKU": sku, "数量": qty, "订单号": oids}
+
+
+def test_xmas_box_orders():
+    """整单只买 Christmas bundle 才算：任意 Xmas 款 / 尺码 / 件数组合；混了别的商品（普通款、Cute、配件）不算。"""
+    rows = [_row("Xmas A-S", 1, ["1", "2"]),            # 订单 1、2 各买 Xmas A-S
+            _row("Xmas D-L", 2, ["1", "3"]),            # 订单 1 还买了 D-L；订单 3 买 2 件 D-L
+            _row("NOF067-S", 1, ["2"]),                 # 订单 2 混了普通款 → 不算
+            _row("Cute A-M", 1, ["4"]),                 # 只买 Cute：不是圣诞
+            _row("Xmas B-M", 1, ["5"]), _row("NRP001", 1, ["5"]),   # 订单 5 混了配件 → 不算
+            _row("Xmas B-M", 1, ["6"]), _row("Classic A-S", 1, ["6"]),   # 订单 6 混了别的 bundle → 不算
+            _row("Xmas C-S", 1, [])]                    # 读不到订单号
+    ok, mixed, no_oid = BR.xmas_box_orders(rows)
+    assert sorted(ok) == ["1", "3"], ok
+    assert ok["1"] == ["Xmas A-S", "Xmas D-L"]
+    assert sorted(mixed) == ["2", "5", "6"] and "4" not in ok and "4" not in mixed
+    assert len(no_oid) == 1
+    # 同一订单分在两份 List（CBT / USPS）里，合起来才看得全
+    ok, mixed, _ = BR.xmas_box_orders([_row("Xmas A-S", 1, ["7"], 1), _row("NOF019-M", 1, ["7"], 2)])
+    assert not ok and "7" in mixed
+
+
+def test_rule_xmas_box():
+    """B 链库存页：符合的订单每单扣 1 个圣诞礼盒 + 1 支美甲精华笔（件数多也只扣 1 套）。"""
+    import bchain_rules as B
+    fake = {b"a": {"rows": [_row("Xmas A-S", 3, ["1", "2"]), _row("NOF067-S", 1, ["2"]), _row("Xmas B-L", 1, ["3"])]}}
+    res = B.rule_xmas_box([("a.pdf", b"a")], parse_tk=lambda raw: fake[raw])
+    got = sorted((m["订单/记录"], m["key"], m["数量"]) for m in res.moves)
+    assert got == [("1", "oil_pen", -1), ("1", "xmas_box", -1), ("3", "oil_pen", -1), ("3", "xmas_box", -1)], got
+    assert res.picked_rows == 2 and len(res.infos) == 1 and res.infos[0]["订单/记录"] == "2"
+    # NF001 自动赠品不算混买
+    fake[b"n"] = {"rows": [_row("Xmas C-M", 1, ["7"]), _row("NF001", 1, ["7"]), _row("NF001", 1, ["8"])]}
+    res = B.rule_xmas_box([("n.pdf", b"n")], parse_tk=lambda raw: fake[raw])
+    assert res.picked_rows == 1 and {m["订单/记录"] for m in res.moves} == {"7"} and not res.infos
+    # 同一份 List 传两遍（或两份里有同一单）：订单号去重，不会多扣
+    res = B.rule_xmas_box([("a.pdf", b"a"), ("b.pdf", b"a")], parse_tk=lambda raw: fake[raw])
+    assert len(res.moves) == 4
+
+
+def test_xmas_box_catalog():
+    import pandas as pd
+    import bchain_catalog as BC
+    import bchain_rules as B
+    # 圣诞礼盒只在 B 链库存表里按名字认；订单 / 水单里的名字不会被当成它
+    assert BC.key_by_name("圣诞礼盒") is None and BC.key_by_name("圣诞礼盒", True) == "xmas_box"
+    df = pd.DataFrame({"产品英文名": ["Toolkits", "Christmas Gift Box"], "产品名称": ["工具包", "圣诞礼盒"],
+                       "SKU编码": ["NVT001", ""], "当前库存": ["100", "50"]})
+    inv = B.BChainInventory(df, "当前库存")
+    assert inv.row_of["xmas_box"] == 1 and not inv.unknown_rows and "xmas_box" not in inv.missing
+    import pandas as pd
+    moves = pd.DataFrame([{"key": "xmas_box", "数量": -1}, {"key": "xmas_box", "数量": -1}])
+    out = B.settle(inv, moves)
+    assert list(out["核算后"]) == [100, 48]
+    assert "xmas_box" not in {k for k in B.tk_stock_map(df)[0]} and not any("圣诞" in d["商品"] for d in B.tk_stock_map(df)[1])
+
+
+class _Page:
+    """假的 pdfplumber 页：extract_words() 返回词（text / x0 / x1 / top）。表头 Seller / Qty 在 top=100，商品行从 top=113 起。"""
+    height = 800
+
+    def __init__(self, items):
+        self._w = [dict(text="Seller", x0=156, x1=180, top=100), dict(text="SKU", x0=182, x1=195, top=100),
+                   dict(text="Price", x0=230, x1=250, top=100), dict(text="Qty", x0=276, x1=290, top=100)]
+        for i, (sku, qty) in enumerate(items):
+            top = 113 + 12 * i
+            if sku:
+                self._w.append(dict(text=sku, x0=156, x1=200, top=top))
+            self._w.append(dict(text=str(qty), x0=276, x1=282, top=top))
+
+    def extract_words(self):
+        return self._w
+
+
+def test_slip_is_xmas_only():
+    X = BR.slip_is_xmas_only
+    assert BR.read_items(_Page([("XmasA-S", 2)])) == [{"cell": "XmasA-S", "qty": 2}]
+    assert X([_Page([("XmasA-S", 1)])]) == "yes"
+    assert X([_Page([("XmasA-S", 1), ("XmasD-L", 2)])]) == "yes"          # 多个 Xmas 款
+    assert X([_Page([("XmasA-S", 1)]), _Page([("XmasB-M", 1)])]) == "yes"  # 订单跨页
+    assert X([_Page([("XmasA-S", 1), ("NOF067-S", 1)])]) == "no"          # 混了普通款
+    assert X([_Page([("XmasA-S", 1), ("CuteA-S", 1)])]) == "no"           # 混了别的 bundle
+    assert X([_Page([("NOF067-S", 1)])]) == "no" and X([_Page([("CuteA-S", 1)])]) == "no"
+    assert X([_Page([("XmasA-S", 1), ("", 1)])]) == "unsure"              # 有一行卖家 SKU 读不到
+    # NF001（TikTok 自动弹窗加的免费赠品）不算混买；只有 NF001 没有 Xmas 的不算
+    assert X([_Page([("XmasA-S", 1), ("NF001", 1)])]) == "yes" and X([_Page([("NF001", 1)])]) == "no"
+    assert X([_Page([("XmasA-S", 1), ("NF001", 1), ("NOF067-S", 1)])]) == "no"
+    assert BR.gift_lines([{"info": BR.lookup("Xmas A-S"), "qty": 1, "how": "版面"}])[-1] == BR.RANDOM_GIFT_TEXT   # 原有赠品标注不变
+    assert BR.XMAS_BOX_LINES == ["用圣诞礼盒装", "放 1 支美甲精华笔"]
+    # 一单跨页：前一页没有 Qty Total，最后一行下面紧跟页脚「Order ID: … Buyer ID: …」，不能拼进卖家 SKU
+    p = _Page([("XmasA-S", 1), ("XmasB-M", 1)])
+    p._w += [dict(text="Order", x0=150, x1=170, top=150), dict(text="ID:", x0=172, x1=180, top=150),
+             dict(text="577726242629718637", x0=182, x1=230, top=150), dict(text="Buyer", x0=160, x1=180, top=162),
+             dict(text="ID:", x0=182, x1=190, top=162)]
+    assert [it["cell"] for it in BR.read_items(p)] == ["XmasA-S", "XmasB-M"]
+    assert X([p, _Page([])]) == "yes"
+
+
 def test_auto_sync_any_order():
     """① 的库存和 TikTok List 谁先存都行；永远从 ① 原始结果算，不叠加；同样输入只存一次。需要 streamlit。"""
     import pandas as pd

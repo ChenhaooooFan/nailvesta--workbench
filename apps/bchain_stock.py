@@ -123,7 +123,7 @@ if inv.dup_keys:
              fix="在 Lark 里合并成一行（几个 SKU 共用库存的写在同一格，如 NOB001/NOB002/NB001）。")
 if inv.missing:
     nvr.check(f"B 链库存表里没有这 {len(inv.missing)} 个商品 → 它们今天的出入库算了但没地方记",
-              "、".join(f"{BC.BY_KEY[k]['name']}（{' / '.join(BC.BY_KEY[k]['skus'])}）" for k in inv.missing),
+              "、".join(f"{BC.BY_KEY[k]['name']}（{' / '.join(BC.BY_KEY[k]['skus']) or '产品名称写「' + BC.BY_KEY[k]['name'] + '」'}）" for k in inv.missing),
               fix="在 Lark 的 B 链库存表补上这一行（SKU 编码要写对）后重跑。")
 if inv.unknown_rows:
     _show = [c for c in inv.df.columns if c != "__key"]
@@ -161,6 +161,24 @@ if tk or slips:
 else:
     nvr.check("没有放后台订单 PDF → TK / 独立站订单里的 B 链商品这次没扣",
               fix="把当天的 TikTok List 和独立站 Slip 拖进来（和 ① 用同一批）。")
+
+# ───────────────────────── 4a. 圣诞礼盒装 ─────────────────────────
+# 整单只买 Christmas bundle（Xmas A–D）的订单：用圣诞礼盒装 + 放 1 支美甲精华笔 → 每单扣 1 个礼盒 + 1 支精华笔
+if tk:
+    try:
+        xres = B.rule_xmas_box(tk, parse_tk=_parse_tk)
+        results.append(xres)
+        overview.append(B.overview_row(xres, f"{len(tk)} 份 List"))
+        if xres.picked_rows:
+            nvr.done(f"圣诞礼盒装：{xres.picked_rows} 单，扣 {xres.picked_rows} 个圣诞礼盒 + {xres.picked_rows} 支美甲精华笔",
+                     "整单只买 Christmas bundle 的订单，每单各扣 1（B4 赠品标注页同一规则标在 slip 上）。")
+    except Exception as ex:  # noqa: BLE001
+        nvr.stop("圣诞礼盒装订单读不出来", f"{type(ex).__name__}: {ex}", fix="把这句话截图发给管程序的人。")
+
+if any(m["key"] == "xmas_box" for r in results for m in r.moves) and "xmas_box" not in inv.row_of:
+    nvr.check("B 链库存表里没有「圣诞礼盒」这一行 → 礼盒今天的扣减没地方记（美甲精华笔照扣）",
+              "圣诞礼盒是包装盒，没有对外 SKU，靠「产品名称」认。",
+              fix="在 Lark 的 B 链库存表加一行：产品名称写「圣诞礼盒」，当前库存填数字，重新导出再跑。", level="bad")
 
 # ───────────────────────── 4b. 满额送笔（B4 页判定的）─────────────────────────
 # 免费送的卸甲笔不在订单里、也没人登记，所以这里按 B4 页存的记录扣：一个包裹 1 支
@@ -244,10 +262,10 @@ col_text = "\n".join(_vals[:_last + 1])
 
 view = pd.DataFrame({
     "商品": [BC.BY_KEY[k]["name"] for k in known["__key"]],
-    "SKU": [" / ".join(BC.BY_KEY[k]["skus"][:3]) for k in known["__key"]],
+    "SKU": [" / ".join(BC.BY_KEY[k]["skus"][:3]) or "（无 SKU）" for k in known["__key"]],
     "核算前": known["核算前"].values, "加回": known["加回"].values, "扣减": known["扣减"].values,
     "核算后": known["核算后"].values,
-    "TikTok 可售": [None if pd.isna(v) else max(int(v), 0) // BC.BY_KEY[k]["per_order"]
+    "TikTok 可售": [None if pd.isna(v) or BC.BY_KEY[k].get("internal") else max(int(v), 0) // BC.BY_KEY[k]["per_order"]
                   for k, v in zip(known["__key"], known["核算后"])],
 })
 
