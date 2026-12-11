@@ -501,7 +501,7 @@ with st.expander("匹配和写入规则", expanded=False):
 - **真实库存文件**：用 `SKU编码` 匹配 SKU，用 `当前库存` 或你选择的库存列作为正确库存。
 - **Shopify 文件**：默认用 **I 列 / SKU** 匹配。
 - **正式导入 Shopify 推荐写入**：`On hand (new)`，也就是你这份 Shopify CSV 里的 **S 列**。
-- 你提到的 **Q/R 列** 在当前 Shopify 文件里分别是 `Available (not editable)` 和 `On hand (current)`，通常不建议作为正式导入修改列；如确实需要，可在下方选择"自定义写入列"。
+- **Q/R 列** 在 Shopify 文件里分别是 `Available (not editable)` 和 `On hand (current)`，通常不建议作为正式导入修改列；如确实需要，可在下方选择"自定义写入列"。
         """
     )
 
@@ -519,15 +519,15 @@ if real_file and shopify_file:
         _shop_like = lambda df: {"Location", "On hand (new)"} <= set(df.columns) or {"Location", "Handle"} <= set(df.columns)
         if _shop_like(real_df) and not _shop_like(shopify_df):
             _r = Report("独立站库存上传")
-            _r.stop("两个文件传反了", "左边应该传 Lark 导出的库存表，右边传 Shopify 导出的 Inventory CSV。",
+            _r.stop("两个文件传反了", "「库存」那一格应该传 Lark 导出的库存表（或 ① 算好的），「Shopify 导出的 Inventory CSV」那一格传 Shopify 的导出。",
                     fix="把两个文件对调后重新上传。")
             with REPORT_SLOT:
                 _r.render()
             st.stop()
         if "Location" not in shopify_df.columns:
             _r = Report("独立站库存上传")
-            _r.stop("右边这个文件不是 Shopify 的 Inventory 导出", "里面没有 Location 列。",
-                    fix="Shopify 后台 → Products → Inventory → Export → 选 All states / CSV，下载后上传到右边。")
+            _r.stop("「Shopify 导出的 Inventory CSV」这一格传的不是 Shopify 的 Inventory 导出", "里面没有 Location 列。",
+                    fix="Shopify 后台 → Products → Inventory → Export → 选 All states / CSV，下载后上传到「Shopify 导出的 Inventory CSV」那一格。")
             with REPORT_SLOT:
                 _r.render()
             st.stop()

@@ -235,9 +235,9 @@ def main():
                 break
 
     if sku_col is None:
-        nvr.stop(f"左边这个文件里找不到 `{SKU_HEADER}` 表头",
-                 "看起来不是 TikTok 批量编辑模板（或者两个文件传反了）。",
-                 fix="TikTok 后台 → 商品 → 批量编辑 → 下载「全部信息」模板，上传到第一个框。")
+        nvr.stop(f"「TikTok 批量编辑模板」这一格的文件里找不到 `{SKU_HEADER}` 表头",
+                 "看起来不是 TikTok 批量编辑模板（或者和库存表传反了）。",
+                 fix="TikTok 后台 → 商品 → 批量编辑 → 下载「全部信息」模板，上传到「TikTok 批量编辑模板」那一格。")
         return nvr, None
     if qty_col is None:
         header_row = df_tiktok.iloc[header_row_index]
@@ -255,7 +255,7 @@ def main():
     if "SKU编码" not in inv.columns or "当前库存" not in inv.columns:
         nvr.stop("库存文件里没有 `SKU编码` 和 `当前库存` 两列",
                  "可能传错了文件（比如传成了图册或 TikTok 导出）。",
-                 fix="从 Lark 产品库存表导出 CSV 再上传到第二个框。")
+                 fix="从 Lark 产品库存表导出 CSV，上传到「美甲库存」那一格（或者先做 ① 库存扣减中心，这里会自动带上）。")
         return nvr, None
 
     inv["SKU"] = inv["SKU编码"].astype(str).apply(clean_sku).str.upper()
@@ -633,7 +633,7 @@ if tiktok_file and inventory_file:
                     C.copy_button(out["text"], f"复制库存列（{s['rows']:,} 行）")
                 with b3:
                     st.download_button("库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
-                                       file_name="quantity_column.csv", mime="text/csv", width="stretch", on_click="ignore")
+                                       file_name=f"TikTok库存列_{C.now_la():%m%d_%H%M}.csv", mime="text/csv", width="stretch", on_click="ignore")
                 with st.expander(f"查看这一列（{s['rows']:,} 行，复制不了时用右上角图标手动复制）"):
                     st.code(out["text"], language="text", height=280)
                 st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)

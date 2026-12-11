@@ -235,14 +235,14 @@ def summarize(enriched: pd.DataFrame) -> pd.DataFrame:
 def make_excel(summary, detail, checklist) -> bytes:
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine="xlsxwriter") as w:
-        summary.to_excel(w, index=False, sheet_name="检货单")
+        summary.to_excel(w, index=False, sheet_name="拣货单")
         detail.to_excel(w, index=False, sheet_name="订单明细")
         if len(checklist):
             checklist.to_excel(w, index=False, sheet_name="需要核对")
         wb = w.book
         hdr = wb.add_format({"bold": True, "bg_color": "#D9EAF7", "border": 1, "align": "center"})
         warn = wb.add_format({"bg_color": "#FFF2CC"})
-        ws = w.sheets["检货单"]
+        ws = w.sheets["拣货单"]
         for i, v in enumerate(summary.columns):
             ws.write(0, i, v, hdr)
         ws.set_column("A:A", 18)
@@ -385,10 +385,10 @@ c3.metric("款式行数", len(summary))
 checklist = rep.checklist_df()
 d1, d2 = st.columns(2)
 d1.download_button("下载 Excel 拣货单", make_excel(summary, enriched, checklist),
-                   file_name="独立站检货单.xlsx",
+                   file_name=f"独立站拣货单_{C.today()}.xlsx",
                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 d2.download_button("下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="独立站检货单.csv", mime="text/csv")
+                   file_name=f"独立站拣货单_{C.today()}.csv", mime="text/csv")
 
 st.subheader("拣货单（按库位顺序）")
 st.dataframe(summary, width="stretch", hide_index=True)

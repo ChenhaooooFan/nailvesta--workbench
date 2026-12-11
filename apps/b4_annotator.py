@@ -593,9 +593,9 @@ if gift_res is not None:
                        file_name=f"满额赠品核对_{C.today()}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="gp_xlsx")
 c1.download_button("下载标注后的 PDF", data=output.getvalue(),
-                   file_name="packing_slip_annotated.pdf", mime="application/pdf", type="primary")
+                   file_name=f"B4赠品已标注_{C.today()}.pdf", mime="application/pdf", type="primary")
 c2.download_button("下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="B4_核对清单.csv", mime="text/csv")
+                   file_name=f"B4_核对清单_{C.today()}.csv", mime="text/csv")
 
 st.subheader(f"程序已标注（喷黄）：{n_ok} 条")
 st.dataframe(_rows("✅"), hide_index=True, width="stretch")

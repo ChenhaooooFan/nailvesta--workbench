@@ -98,7 +98,7 @@ pdf_files = [C.HubFile(e) for e in chosen]
 seen = {}
 
 if "库存表" not in tables:
-    nvr.stop("没有库存表", "要先放进 Lark 产品库存表导出的 CSV。", fix="Lark 产品库存表 → 导出 CSV → 拖进第 ① 个框。")
+    nvr.stop("没有库存表", "要先放进 Lark 产品库存表导出的 CSV。", fix="Lark 产品库存表 → 导出 CSV → 拖进上面的拖放框（或点「从 Lark 读取全部表」）。")
     with REPORT_SLOT:
         nvr.render()
     st.stop()
@@ -147,7 +147,7 @@ if tk or slips:
     for msg in fatal:
         nvr.stop(msg, "这份 PDF 的扣减数不可信。", fix="把 PDF 发给管程序的人；今天先不要粘回结果。")
 else:
-    nvr.check("没有放后台订单 PDF → TK / 独立站订单这次没扣", fix="把当天的 TikTok List 和独立站 Slip 放进第 ② 个框。")
+    nvr.check("没有放后台订单 PDF → TK / 独立站订单这次没扣", fix="把当天的 TikTok List 和独立站 Slip 拖进上面的拖放框，并在右边勾上。")
 
 # ───────────────────────── 5. 汇总 ─────────────────────────
 moves = pd.DataFrame([m for r in results for m in r.moves])

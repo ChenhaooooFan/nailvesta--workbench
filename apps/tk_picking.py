@@ -603,6 +603,13 @@ def build_report(r: ParseResult, pivot: pd.DataFrame, has_catalog: bool, catalog
     return rep
 
 
+def pick_filename(src_name: str) -> str:
+    """下载文件名带上日期和原 PDF 名：一天有好几批 List（CBT、USPS…）时下载下来不会都叫同一个名字、互相覆盖。"""
+    stem = re.sub(r"\.pdf$", "", str(src_name or ""), flags=re.I)
+    stem = re.sub(r'[\\/:*?"<>|\s]+', "_", stem).strip("_")[:40]
+    return f"TK拣货单_{C.today()}" + (f"_{stem}" if stem else "") + ".csv"
+
+
 SORT_OPTIONS = ["按库位顺序(拣货模式)", "按字母顺序(A-Z)"]
 
 
@@ -612,7 +619,7 @@ def sorted_display(pivot: pd.DataFrame) -> pd.DataFrame:
     return sort_summary(pivot, by_location=mode.startswith("按库位"))
 
 
-def render_card(rep: Report, r: ParseResult, pivot: pd.DataFrame):
+def render_card(rep: Report, r: ParseResult, pivot: pd.DataFrame, src_name: str = ""):
     """12-06 新外观：结论 + 几个数 + 下载按钮，放在同一张结果卡上（和 ① ② ③ 一样）。"""
     special = pivot["库位"] == LOC_SPECIAL
     rep.verdict = "拣货单做好了，可以下载"
@@ -640,7 +647,7 @@ def render_card(rep: Report, r: ParseResult, pivot: pd.DataFrame):
         st.download_button(
             "下载拣货明细 CSV（含 B链）" if b_chain_agg else "下载产品明细 CSV",
             data=build_csv(display, b_chain_agg),
-            file_name="product_summary_named.csv",
+            file_name=pick_filename(src_name),
             mime="text/csv", type="primary", on_click="ignore",
         )
         st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
@@ -718,7 +725,7 @@ def main():
 
     pivot = build_summary(result.sku_counts, sku_to_location)
     rep = build_report(result, pivot, has_catalog, catalog_error)
-    render_card(rep, result, pivot)
+    render_card(rep, result, pivot, pdf_file.name)
     rep.render()
     render_table(result, pivot)
     render_b_chain(result.b_chain_agg)
