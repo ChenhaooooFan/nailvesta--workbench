@@ -55,7 +55,7 @@ class BChainInventory:
         self.en_col = cols.get("产品英文名")
         keys = []
         for _, r in self.df.iterrows():
-            ks = BC.keys_in_sku(r.get(self.sku_col, "")) if self.sku_col else []
+            ks = BC.keys_in_sku(r.get(self.sku_col, ""), True) if self.sku_col else []
             k = ks[0] if ks else (BC.key_by_name(r.get(self.name_col, ""), True) if self.name_col else None) \
                 or (BC.key_by_name(r.get(self.en_col, ""), True) if self.en_col else None)
             keys.append(k or "")

@@ -53,7 +53,9 @@ CATALOG = [
 ]
 
 BY_KEY = {p["key"]: p for p in CATALOG}
-SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"]}
+# 订单 / 水单 / 拣货单里认 SKU 用：不含内部耗材（圣诞礼盒 NGB001 只在 B 链库存表里认）
+SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"] if not p.get("internal")}
+_ALL_SKU_TO_KEY = {s: p["key"] for p in CATALOG for s in p["skus"]}
 ALL_SKUS = sorted(SKU_TO_KEY)
 # 拣货单「B链产品」分区用的显示名
 PICKING_NAMES = {s: f"{BY_KEY[k]['name']} {BY_KEY[k]['en']}" for s, k in SKU_TO_KEY.items()}
@@ -65,11 +67,13 @@ _ALL_PATS = [(p["key"], re.compile("|".join(p["pats"]), re.I)) for p in CATALOG]
 ACCESSORY_RE = re.compile(r"\b(storage|binder|box|pen|glue|kit|clipper|toolkits?|organizer|oil|remover)\b", re.I)
 
 
-def keys_in_sku(text) -> List[str]:
-    """一段 SKU 文字里出现的全部 B 链商品（组合 SKU 也能拆，如 NPF027NRP001-M → 卸甲笔）。"""
+def keys_in_sku(text, include_internal: bool = False) -> List[str]:
+    """一段 SKU 文字里出现的全部 B 链商品（组合 SKU 也能拆，如 NPF027NRP001-M → 卸甲笔）。
+    include_internal=True 才会认内部耗材的 SKU（圣诞礼盒 NGB001）——只有 B 链库存表读行时用。"""
     out = []
+    m = _ALL_SKU_TO_KEY if include_internal else SKU_TO_KEY
     for tok in _SKU_TOKEN.findall(str(text or "").upper()):
-        k = SKU_TO_KEY.get(tok)
+        k = m.get(tok)
         if k:
             out.append(k)
     return out
