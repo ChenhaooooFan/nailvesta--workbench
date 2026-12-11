@@ -114,33 +114,44 @@ def settle(inv_skus: Dict[str, float], moves: List[dict]) -> List[dict]:
 
 
 # ───────────────────────── slip 赠品标注 ─────────────────────────
+def read_items(pl_page) -> List[dict] | None:
+    """Packing Slip 一页上的商品行 [{cell: Seller SKU 原文（折行已拼回）, qty}]，按版面读（Seller SKU 列 + Qty 列）。
+    读不到表头（版面不一样）返回 None——调用的人不能当作「这页没有商品」。"""
+    words = pl_page.extract_words()
+    qty_h = next((w for w in words if w["text"] == "Qty" and w["top"] < 120), None)
+    seller_h = next((w for w in words if w["text"] == "Seller" and w["top"] < 120), None)
+    if not (qty_h and seller_h):
+        return None
+    band = [w for w in words if abs(w["top"] - seller_h["top"]) < 12 and w["x0"] > seller_h["x0"] + 10 and w["x0"] < qty_h["x0"]]
+    # Seller SKU 这一列的右边界：同一表头带上，Seller SKU 后面的下一个表头（Price）
+    price = next((w for w in band if w["text"] in ("Price", "SKU") and w["x0"] > seller_h["x0"] + 40), None)
+    left = seller_h["x0"] - 3
+    right = (price["x0"] - 6) if price else qty_h["x0"] - 6
+    total = next((w for w in words if w["text"] == "Qty" and w["top"] > qty_h["top"] + 5), None)
+    bottom = total["top"] if total else pl_page.height
+    qtys = sorted([w for w in words if w["x0"] >= qty_h["x0"] - 10 and re.fullmatch(r"\d{1,3}", w["text"])
+                   and qty_h["top"] + 2 < w["top"] < bottom - 2], key=lambda w: w["top"])
+    items = []
+    for i, q in enumerate(qtys):
+        y0 = q["top"] - 2
+        y1 = qtys[i + 1]["top"] - 2 if i + 1 < len(qtys) else bottom
+        cell = "".join(w["text"] for w in sorted(
+            (w for w in words if left <= w["x0"] < right and y0 <= w["top"] < y1), key=lambda w: (round(w["top"]), w["x0"])))
+        items.append({"cell": cell, "qty": int(q["text"])})
+    return items
+
+
 def scan_page(pl_page) -> List[dict]:
     """TikTok Packing Slip 的一页（pdfplumber page）→ 这一页上的 bundle 行 [{info, qty, how}]。
     先按版面读（Seller SKU 列 + Qty 列，折行也能拼回来）；读不到表头才退回「整页文字里找」，数量按 1 算并标记。"""
     words = pl_page.extract_words()
     hits: List[dict] = []
-    qty_h = next((w for w in words if w["text"] == "Qty" and w["top"] < 120), None)
-    seller_h = next((w for w in words if w["text"] == "Seller" and w["top"] < 120), None)
-    if qty_h and seller_h:
-        band = [w for w in words if abs(w["top"] - seller_h["top"]) < 12 and w["x0"] > seller_h["x0"] + 10 and w["x0"] < qty_h["x0"]]
-        # Seller SKU 这一列的右边界：同一表头带上，Seller SKU 后面的下一个表头（Price）
-        price = next((w for w in band if w["text"] in ("Price", "SKU") and w["x0"] > seller_h["x0"] + 40), None)
-        left = seller_h["x0"] - 3
-        right = (price["x0"] - 6) if price else qty_h["x0"] - 6
-        total = next((w for w in words if w["text"] == "Qty" and w["top"] > qty_h["top"] + 5), None)
-        bottom = total["top"] if total else pl_page.height
-        qtys = sorted([w for w in words if w["x0"] >= qty_h["x0"] - 10 and re.fullmatch(r"\d{1,3}", w["text"])
-                       and qty_h["top"] + 2 < w["top"] < bottom - 2], key=lambda w: w["top"])
-        for i, q in enumerate(qtys):
-            y0 = q["top"] - 2
-            y1 = qtys[i + 1]["top"] - 2 if i + 1 < len(qtys) else bottom
-            cell = "".join(w["text"] for w in sorted(
-                (w for w in words if left <= w["x0"] < right and y0 <= w["top"] < y1), key=lambda w: (round(w["top"]), w["x0"])))
-            info = lookup(cell)
-            if info:
-                hits.append({"info": info, "qty": int(q["text"]), "how": "版面"})
-        if hits:
-            return hits
+    for it in read_items(pl_page) or []:
+        info = lookup(it["cell"])
+        if info:
+            hits.append({"info": info, "qty": it["qty"], "how": "版面"})
+    if hits:
+        return hits
     # 退路（表头没认出来时）：逐词找。「Xmas A-S」同一行连着写，或折行成「Xmas」/「A-S」（下一行同一列）都拼得回来；
     # 数量读不到，按 1 算并标记，让人去看
     for w in words:
@@ -287,3 +298,64 @@ def auto_sync(C):
     moves, _, _ = moves_from_lists(lists)
     if moves:
         relay(C, base, moves, source="① + Bundle 自动算好的")
+
+
+# ───────────────────────── 12-11：圣诞礼盒装（Christmas bundle 专用）─────────────────────────
+# 规则：一个订单里买的【全部】商品都是 Christmas bundle 链接的 SKU（Xmas A-S … Xmas D-L，任意组合、任意件数）→
+#   · 发货：slip 上标「用圣诞礼盒装」「放 1 支美甲精华笔」
+#   · 减库存：每个这样的订单（不是每个 bundle）扣 1 个圣诞礼盒 + 1 支美甲精华笔（B 链库存表里的两行）
+# 订单里只要混了别的商品（普通款、Cute / Classic bundle、配件……）就不算。
+XMAS_LINK = "CHRISTMAS BUNDLE"
+XMAS_BOX_LINES = ["用圣诞礼盒装", "放 1 支美甲精华笔"]
+
+
+def is_xmas(seller_sku) -> bool:
+    info = lookup(seller_sku)
+    return bool(info and info["link"] == XMAS_LINK)
+
+
+def xmas_box_orders(rows: List[dict]) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], List[dict]]:
+    """TikTok List 的行 → (符合圣诞礼盒装的订单 {订单号: [卖家SKU…]}, 含 Xmas 但混了别的商品的订单 {订单号: [别的SKU…]},
+    读不到订单号的 Xmas 行)。订单要看全部 List 才知道它买了什么，所以一次传进全部勾上的 List 的行。"""
+    seen: Dict[str, set] = {}
+    xmas_seen: Dict[str, set] = {}
+    no_oid: List[dict] = []
+    for row in rows:
+        seller = row["Seller SKU"]
+        oids = list(row["订单号"])
+        if not oids:
+            if is_xmas(seller):
+                no_oid.append(row)
+            continue
+        for oid in oids:
+            seen.setdefault(oid, set()).add(_norm(seller))
+            if is_xmas(seller):
+                xmas_seen.setdefault(oid, set()).add(lookup(seller)["seller_sku"])
+    ok, mixed = {}, {}
+    for oid, skus in seen.items():
+        if oid not in xmas_seen:
+            continue
+        other = sorted(s for s in skus if not is_xmas(s))
+        if other:
+            mixed[oid] = other
+        else:
+            ok[oid] = sorted(xmas_seen[oid])
+    return ok, mixed, no_oid
+
+
+def slip_is_xmas_only(pl_pages) -> str:
+    """一个订单的 slip 页们 → "yes"（买的全是 Christmas bundle）/ "no"（没有 Xmas，或混了别的商品）/
+    "unsure"（版面读不了、或有商品行的卖家 SKU 读不到，不能确定——要人工看）。"""
+    xmas = 0
+    for pg in pl_pages:
+        items = read_items(pg)
+        if items is None:
+            return "unsure" if scan_page(pg) else "no"
+        for it in items:
+            if not it["cell"].strip():
+                return "unsure"
+            if is_xmas(it["cell"]):
+                xmas += 1
+            else:
+                return "no"
+    return "yes" if xmas else "no"

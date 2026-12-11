@@ -420,11 +420,22 @@ with st.spinner("正在匹配并标注..."):
         # 12-10：Bundle 链接（Xmas / Cute / Classic）固定赠品 + 随机赠送一款。只看 slip 上的 Seller SKU，
         #   跟 B4 表无关；slip 上没有 bundle SKU 时什么都不加。规则在 bundle_rules.py（活动结束后可整个删掉）。
         bundle_orders, bundle_unread, bundle_multi = [], [], []
+        xmas_box_done, xmas_box_unsure = [], []
         for o in orders.values():
             page_hits = {p: BR.scan_page(pl_pages[p]) for p in o["pages"]}
             hits = [h for hs in page_hits.values() for h in hs]
             if hits:
                 bundle_orders.append((o, hits))
+                # 12-11 圣诞礼盒装：整单买的全是 Christmas bundle → 用圣诞礼盒装 + 放 1 支美甲精华笔
+                if any(BR.is_xmas(h["info"]["seller_sku"]) for h in hits):
+                    _xs = BR.slip_is_xmas_only([pl_pages[p] for p in o["pages"]])
+                    if _xs == "yes":
+                        xmas_box_done.append(o)
+                        page_items.setdefault(o["stamp_page"], []).extend((t, DEEP_ORANGE) for t in BR.XMAS_BOX_LINES)
+                    elif _xs == "unsure":
+                        xmas_box_unsure.append(o)
+                        page_items.setdefault(o["stamp_page"], []).append(
+                            ("请核对：这单有 Christmas bundle，但读不准是不是整单只买它（是的话：用圣诞礼盒装 + 放 1 支美甲精华笔）", ORANGE))
                 page_items.setdefault(o["stamp_page"], []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
                 if sum(1 for hs in page_hits.values() if hs) > 1:
                     bundle_multi.append(o)
@@ -440,6 +451,9 @@ with st.spinner("正在匹配并标注..."):
             hits = BR.scan_page(pl_pages[pno - 1])
             if hits:
                 bundle_noid.append((pno, hits))
+                if any(BR.is_xmas(h["info"]["seller_sku"]) for h in hits):
+                    page_items.setdefault(pno - 1, []).append(
+                        ("请核对：这页有 Christmas bundle，是整单只买它的话：用圣诞礼盒装 + 放 1 支美甲精华笔", ORANGE))
                 page_items.setdefault(pno - 1, []).extend((t, DEEP_ORANGE) for t in BR.gift_lines(hits, bundle_locs))
             elif BR.mentions_bundle(pl_pages[pno - 1]):
                 bundle_noid.append((pno, []))
@@ -522,6 +536,14 @@ if bundle_multi:
     nvr.check(f"Bundle：{len(bundle_multi)} 单的 bundle 分在好几页上", "可能是订单跨页，也可能是同一单 slip 打印了两遍，赠品数量可能多算。",
               detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in bundle_multi]),
               fix="看这几单实际买了几个 bundle，赠品标得不对的手动改。")
+if xmas_box_done:
+    nvr.done(f"圣诞礼盒装：{len(xmas_box_done)} 单整单只买 Christmas bundle，已标「{'」「'.join(BR.XMAS_BOX_LINES)}」",
+             "库存：B 链库存扣减页同一规则，每单扣 1 个圣诞礼盒 + 1 支美甲精华笔。",
+             detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in xmas_box_done]))
+if xmas_box_unsure:
+    nvr.check(f"圣诞礼盒装：{len(xmas_box_unsure)} 单读不准是不是整单只买 Christmas bundle → 没标礼盒装", level="bad",
+              detail=pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"]} for o in xmas_box_unsure]),
+              fix="打开这几页看一下：整单只买 Christmas bundle 的，手动标「用圣诞礼盒装」+「放 1 支美甲精华笔」。")
 if bundle_orders or bundle_noid:
     _gifts = {h["info"]["seller_sku"]: h["info"] for _, hs in bundle_orders for h in hs}
     for _, hs in bundle_noid:

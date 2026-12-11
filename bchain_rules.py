@@ -56,8 +56,8 @@ class BChainInventory:
         keys = []
         for _, r in self.df.iterrows():
             ks = BC.keys_in_sku(r.get(self.sku_col, "")) if self.sku_col else []
-            k = ks[0] if ks else (BC.key_by_name(r.get(self.name_col, "")) if self.name_col else None) \
-                or (BC.key_by_name(r.get(self.en_col, "")) if self.en_col else None)
+            k = ks[0] if ks else (BC.key_by_name(r.get(self.name_col, ""), True) if self.name_col else None) \
+                or (BC.key_by_name(r.get(self.en_col, ""), True) if self.en_col else None)
             keys.append(k or "")
         self.df["__key"] = keys
         self.row_of: Dict[str, int] = {}
@@ -69,7 +69,7 @@ class BChainInventory:
                 self.dup_keys.append(k)
             else:
                 self.row_of[k] = i
-        self.missing = [p["key"] for p in BC.CATALOG if p["key"] not in self.row_of]
+        self.missing = [p["key"] for p in BC.CATALOG if p["key"] not in self.row_of and not p.get("internal")]
         # 表里有内容、但认不出是哪个商品的行
         self.unknown_rows = [i for i, k in enumerate(keys) if not k and any(
             R.txt(self.df.iat[i, j]) for j, c in enumerate(self.df.columns) if c != "__key")]
@@ -152,6 +152,37 @@ def rule_backend(tk_files: List[Tuple[str, bytes]], slip_files: List[Tuple[str, 
     return res
 
 
+XMAS_BOX_NAME = "圣诞礼盒订单（全买 Christmas bundle）"
+
+
+def rule_xmas_box(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok_picking) -> R.SourceResult:
+    """TikTok List 里「整单只买 Christmas bundle」的订单：每单扣 1 个圣诞礼盒 + 1 支美甲精华笔。
+    订单要看全部 List 才知道有没有混别的商品，所以这里一次读完所有勾上的 List。同一个订单号只算一次。"""
+    import bundle_rules as BR
+    res = R.SourceResult(XMAS_BOX_NAME)
+    rows = []
+    for fname, raw in tk_files:
+        for row in parse_tk(raw)["rows"]:
+            rows.append({**row, "_f": fname})
+    ok, mixed, no_oid = BR.xmas_box_orders(rows)
+    where = {}
+    for row in rows:
+        for oid in row["订单号"]:
+            where.setdefault(oid, f"{row['_f']} 第{row['页码']}页")
+    for oid in sorted(ok):
+        base = {"来源": res.name, "表第几行": where.get(oid, ""), "订单/记录": oid, "款式": "、".join(ok[oid])}
+        for key in ("xmas_box", "oil_pen"):
+            res.moves.append({**base, "商品": BC.BY_KEY[key]["name"], "key": key, "数量": -1, "说明": "整单只买 Christmas bundle"})
+    for oid, other in sorted(mixed.items()):
+        res.infos.append({"来源": res.name, "表第几行": where.get(oid, ""), "订单/记录": oid, "款式": "、".join(other),
+                          "说明": "订单里有 Christmas bundle，但还买了别的商品 → 不用圣诞礼盒装，不扣礼盒和精华笔"})
+    for row in no_oid:
+        res.problems.append({"来源": res.name, "表第几行": f"{row['_f']} 第{row['页码']}页", "订单/记录": "", "款式": row["Seller SKU"],
+                             "数量": row["数量"], "问题": "Xmas bundle 行读不到订单号 → 判断不了是不是整单只买 Christmas bundle，没扣礼盒和精华笔"})
+    res.picked_rows = len(ok)
+    return res
+
+
 def run(tables: Dict[str, Tuple[str, pd.DataFrame]], T: date, Y: date, inv: BChainInventory):
     """特殊订单各表里的 B 链商品。返回 (results, overview, missing)，格式同 inv_rules.run_special。"""
     results, _, missing = R.run_special(tables, T, Y, inv)
@@ -198,6 +229,8 @@ def tk_stock_map(df: pd.DataFrame, stock_col: Optional[str] = None):
     out, detail, bad = {}, [], []
     for key, i in inv.row_of.items():
         p = BC.BY_KEY[key]
+        if p.get("internal"):
+            continue                                        # 圣诞礼盒这类内部耗材不上 TikTok
         if pd.isna(nums.iat[i]):
             bad.append(p["name"])
             continue
