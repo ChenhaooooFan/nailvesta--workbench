@@ -129,6 +129,11 @@ def read_items(pl_page) -> List[dict] | None:
     right = (price["x0"] - 6) if price else qty_h["x0"] - 6
     total = next((w for w in words if w["text"] == "Qty" and w["top"] > qty_h["top"] + 5), None)
     bottom = total["top"] if total else pl_page.height
+    # 一单跨页时，前一页没有「Qty Total」：最后一行下面就是页脚「Order ID: … Buyer ID …」，不能拼进卖家 SKU
+    foot = next((w for i, w in enumerate(words) if w["text"] == "Order" and w["top"] > qty_h["top"] + 5
+                 and i + 1 < len(words) and words[i + 1]["text"].startswith("ID")), None)
+    if foot and foot["top"] < bottom:
+        bottom = foot["top"]
     qtys = sorted([w for w in words if w["x0"] >= qty_h["x0"] - 10 and re.fullmatch(r"\d{1,3}", w["text"])
                    and qty_h["top"] + 2 < w["top"] < bottom - 2], key=lambda w: w["top"])
     items = []
@@ -305,7 +310,14 @@ def auto_sync(C):
 #   · 发货：slip 上标「用圣诞礼盒装」「放 1 支美甲精华笔」
 #   · 减库存：每个这样的订单（不是每个 bundle）扣 1 个圣诞礼盒 + 1 支美甲精华笔（B 链库存表里的两行）
 # 订单里只要混了别的商品（普通款、Cute / Classic bundle、配件……）就不算。
+# 12-11 Sisley：NF001（Buy N Get 1 FREE GIVEAWAY）是 TikTok 自动弹窗加进来的赠品链接，不是顾客买的 → 不算混买。
 XMAS_LINK = "CHRISTMAS BUNDLE"
+_AUTO_GIFT = re.compile(r"^NF001(-[SML])?$")
+
+
+def is_auto_gift(seller_sku) -> bool:
+    """TikTok 自动加的免费赠品行（NF001），判断「整单只买 Christmas bundle」时不看它。"""
+    return bool(_AUTO_GIFT.match(_norm(seller_sku)))
 XMAS_BOX_LINES = ["用圣诞礼盒装", "放 1 支美甲精华笔"]
 
 
@@ -335,7 +347,7 @@ def xmas_box_orders(rows: List[dict]) -> Tuple[Dict[str, List[str]], Dict[str, L
     for oid, skus in seen.items():
         if oid not in xmas_seen:
             continue
-        other = sorted(s for s in skus if not is_xmas(s))
+        other = sorted(s for s in skus if not is_xmas(s) and not is_auto_gift(s))
         if other:
             mixed[oid] = other
         else:
@@ -356,6 +368,8 @@ def slip_is_xmas_only(pl_pages) -> str:
                 return "unsure"
             if is_xmas(it["cell"]):
                 xmas += 1
+            elif is_auto_gift(it["cell"]):
+                continue                    # NF001 自动赠品，不算混买
             else:
                 return "no"
     return "yes" if xmas else "no"

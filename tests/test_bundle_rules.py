@@ -188,6 +188,10 @@ def test_rule_xmas_box():
     got = sorted((m["订单/记录"], m["key"], m["数量"]) for m in res.moves)
     assert got == [("1", "oil_pen", -1), ("1", "xmas_box", -1), ("3", "oil_pen", -1), ("3", "xmas_box", -1)], got
     assert res.picked_rows == 2 and len(res.infos) == 1 and res.infos[0]["订单/记录"] == "2"
+    # NF001 自动赠品不算混买
+    fake[b"n"] = {"rows": [_row("Xmas C-M", 1, ["7"]), _row("NF001", 1, ["7"]), _row("NF001", 1, ["8"])]}
+    res = B.rule_xmas_box([("n.pdf", b"n")], parse_tk=lambda raw: fake[raw])
+    assert res.picked_rows == 1 and {m["订单/记录"] for m in res.moves} == {"7"} and not res.infos
     # 同一份 List 传两遍（或两份里有同一单）：订单号去重，不会多扣
     res = B.rule_xmas_box([("a.pdf", b"a"), ("b.pdf", b"a")], parse_tk=lambda raw: fake[raw])
     assert len(res.moves) == 4
@@ -237,8 +241,18 @@ def test_slip_is_xmas_only():
     assert X([_Page([("XmasA-S", 1), ("CuteA-S", 1)])]) == "no"           # 混了别的 bundle
     assert X([_Page([("NOF067-S", 1)])]) == "no" and X([_Page([("CuteA-S", 1)])]) == "no"
     assert X([_Page([("XmasA-S", 1), ("", 1)])]) == "unsure"              # 有一行卖家 SKU 读不到
+    # NF001（TikTok 自动弹窗加的免费赠品）不算混买；只有 NF001 没有 Xmas 的不算
+    assert X([_Page([("XmasA-S", 1), ("NF001", 1)])]) == "yes" and X([_Page([("NF001", 1)])]) == "no"
+    assert X([_Page([("XmasA-S", 1), ("NF001", 1), ("NOF067-S", 1)])]) == "no"
     assert BR.gift_lines([{"info": BR.lookup("Xmas A-S"), "qty": 1, "how": "版面"}])[-1] == BR.RANDOM_GIFT_TEXT   # 原有赠品标注不变
     assert BR.XMAS_BOX_LINES == ["用圣诞礼盒装", "放 1 支美甲精华笔"]
+    # 一单跨页：前一页没有 Qty Total，最后一行下面紧跟页脚「Order ID: … Buyer ID: …」，不能拼进卖家 SKU
+    p = _Page([("XmasA-S", 1), ("XmasB-M", 1)])
+    p._w += [dict(text="Order", x0=150, x1=170, top=150), dict(text="ID:", x0=172, x1=180, top=150),
+             dict(text="577726242629718637", x0=182, x1=230, top=150), dict(text="Buyer", x0=160, x1=180, top=162),
+             dict(text="ID:", x0=182, x1=190, top=162)]
+    assert [it["cell"] for it in BR.read_items(p)] == ["XmasA-S", "XmasB-M"]
+    assert X([p, _Page([])]) == "yes"
 
 
 def test_auto_sync_any_order():
