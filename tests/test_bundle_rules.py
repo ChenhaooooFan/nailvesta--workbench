@@ -12,8 +12,10 @@ SAMPLES = os.environ.get("NV_SAMPLES", os.path.expanduser("~/Downloads/NailVesta
 
 
 def test_mapping():
-    assert len(BR.SELLER) == 33
+    assert len(BR.SELLER) == 45                               # 33 个 bundle + 12 个 CHRISTMAS GIFT BOX
     for info in BR.SELLER.values():
+        if info["link"] == BR.GIFTBOX_LINK:
+            continue                                          # 另见 test_giftbox_mapping
         assert len(info["components"]) == 5, info["seller_sku"]
         assert [c["type"] for c in info["components"]] == ["款式"] * 4 + ["固定赠品"]
         sz = BR.size_of(info)
@@ -299,6 +301,86 @@ def test_auto_sync_any_order():
     assert st()[:2] == (1, False)
     reset(); C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); C.put_file("TikTok List", "a2", L("a2", "XmasA-S", 2, "1"))
     C.put_file("核算后库存", "x", f1(30)); assert st()[2]["NIF002-S"] == "28"                                       # 同一单出现在两份 List：只扣一次
+
+
+# ───────────────────────── 12-11：CHRISTMAS GIFT BOX 链接 ─────────────────────────
+def test_giftbox_mapping():
+    """Ava 的对照表：12 个卖家 SKU，每个 = 4 副同尺码指甲 + 卸甲笔 NRP001 + 圣诞礼盒 NGB001；没有随机赠品。"""
+    gb = [i for i in BR.SELLER.values() if i["link"] == BR.GIFTBOX_LINK]
+    assert len(gb) == 12
+    for info in gb:
+        sz = BR.size_of(info)
+        nails = [c for c in info["components"] if c["type"] == "款式"]
+        assert len(nails) == 4 and all(c["sku"].endswith("-" + sz) for c in nails), info["seller_sku"]
+        assert [c["sku"] for c in info["components"] if c["type"] == "固定赠品"] == ["NRP001"]
+        assert [c["sku"] for c in info["components"] if c["type"] == "包装"] == ["NGB001"]
+        assert BR.giftbox_bchain_items(info) == [("remover_pen", 1), ("xmas_box", 1)]
+        assert not BR.has_random_gift(info)
+    # 重音 / 空白 / 大小写 / 折行
+    assert BR.lookup("Ruby Snow-S") is BR.lookup("RUBY SNOW-S") is BR.lookup("Ruby\nSnow-S") is BR.lookup("RubySnow-s")
+    assert BR.lookup("Velvet Noël-S") is None                 # 旧对照表的名字，已改成 Ruby Snow
+    assert BR.lookup("Classic Red-M")["link"] == BR.GIFTBOX_LINK and BR.lookup("Classic A-M")["link"] != BR.GIFTBOX_LINK
+    assert BR.looks_like_bundle("Winter Frost-XL") and BR.looks_like_bundle("Cozy Christmas")
+    assert not BR.looks_like_bundle("Classic Red-S")          # 认得出的不算「像」
+    assert BR.has_random_gift(BR.lookup("Xmas A-S"))
+
+
+def test_giftbox_expand():
+    """4 副指甲各扣 1 × 件数；卸甲笔、圣诞礼盒不进美甲库存（B 链页扣）；不计随机赠品。"""
+    rows = [_row("Classic Red-S", 2, ["1"]), _row("Ruby Snow-L", 1, ["2"]), _row("Xmas A-S", 1, ["3"]),
+            {**_row("Winter Frost-XL", 1, ["4"]), "商品": "CHRISTMAS GIFT BOX"},
+            {**_row("SKU-9", 1, ["5"]), "商品": "NailVesta Christmas Gift Box"}]
+    moves, orders, unknown = BR.expand_list_rows(rows, "a.pdf")
+    gb = [m for m in moves if m["链接"] == BR.GIFTBOX_LINK]
+    assert sorted((m["库存SKU"], m["数量"]) for m in gb if m["卖家SKU"] == "Classic Red-S") == \
+        [("NIF002-S", 2), ("NOJ046-S", 2), ("NPF021-S", 2), ("NPX022-S", 2)]
+    assert sorted(m["库存SKU"] for m in gb if m["卖家SKU"] == "Ruby Snow-L") == ["NOF020-L", "NOJ008-L", "NOJ010-L", "NPJ018-L"]
+    assert not any(m["库存SKU"] in ("NRP001", "NGB001") for m in moves)
+    assert len(gb) == 8                                       # 2 行 × 4 副指甲
+    o = {x["卖家SKU"]: x for x in orders}
+    assert o["Classic Red-S"]["随机赠品"] == 0 and o["Ruby Snow-L"]["随机赠品"] == 0 and o["Xmas A-S"]["随机赠品"] == 1
+    assert o["Classic Red-S"]["固定赠品"].startswith("Remover Pen")
+    assert sorted(u["Seller SKU"] for u in unknown) == ["SKU-9", "Winter Frost-XL"]
+    out = {r["库存SKU编码"]: r for r in BR.settle({"NOJ046-S": 54.0}, gb)}
+    assert out["NOJ046-S"]["减扣后库存"] == 52
+
+
+def test_giftbox_bchain_pen():
+    """B 链库存页：这个链接每卖 1 件扣 1 支卸甲笔 + 1 个圣诞礼盒（× 件数）；同一份 List 两遍 / 同一行两份 List 只扣一次；
+    同一订单里卸甲笔自己有一行（rule_backend 已扣）→ 不重复扣；别的链接不扣。"""
+    import bchain_rules as B
+    fake = {b"a": {"rows": [_row("Classic Red-S", 2, ["1"]), _row("Cozy Christmas-M", 1, ["2"]), _row("Xmas A-S", 1, ["3"]),
+                            _row("NOF067-S", 1, ["4"]),
+                            _row("Winter Frost-L", 2, ["5"]), _row("NRP001", 1, ["5"]),      # 卸甲笔自己一行：只补扣 1
+                            _row("Ruby Snow-M", 1, ["6"]), _row("NGB001", 1, ["6"])]},    # 礼盒自己一行：rule_backend 不扣，这里照扣
+            b"b": {"rows": [_row("Cozy Christmas-M", 1, ["2"])]}}
+    res = B.rule_giftbox_bchain([("a.pdf", b"a"), ("a2.pdf", b"a"), ("b.pdf", b"b")], parse_tk=lambda raw: fake[raw])
+    got = sorted((m["订单/记录"], m["key"], m["数量"]) for m in res.moves)
+    assert got == [("1", "remover_pen", -2), ("1", "xmas_box", -2), ("2", "remover_pen", -1), ("2", "xmas_box", -1),
+                   ("5", "remover_pen", -1), ("5", "xmas_box", -2), ("6", "remover_pen", -1), ("6", "xmas_box", -1)], got
+    assert res.picked_rows == 4 and [i["订单/记录"] for i in res.infos] == ["5"]
+    # 和「后台订单」合起来：订单 5 卸甲笔一共扣 2（那一行 1 + 这里 1）
+    back = B.rule_backend([("a.pdf", b"a")], [], None, parse_tk=lambda raw: fake[raw])
+    pen5 = sum(m["数量"] for r in (back, res) for m in r.moves if m["订单/记录"] == "5" and m["key"] == "remover_pen")
+    assert pen5 == -2
+    assert not any(m["key"] == "xmas_box" for m in back.moves)
+
+
+def test_giftbox_no_slip_marks():
+    """slip 上不给 CHRISTMAS GIFT BOX 链接标字（Ava 12-11：礼盒和精华笔 TK 会自动弹出，不用标）；也不算「整单只买 Christmas bundle」。"""
+    class P:
+        def __init__(self, cells):
+            self.cells = cells
+    orig = BR._scan_page_all
+    try:
+        BR._scan_page_all = lambda pg: [{"info": BR.lookup(c), "qty": 1, "how": "版面"} for c in pg.cells]
+        assert BR.scan_page(P(["Classic Red-S"])) == []
+        assert [h["info"]["seller_sku"] for h in BR.scan_page(P(["Classic Red-S", "Xmas A-S"]))] == ["Xmas A-S"]
+    finally:
+        BR._scan_page_all = orig
+    assert not BR.is_xmas("Classic Red-S")
+    ok, mixed, _ = BR.xmas_box_orders([_row("Winter Frost-S", 1, ["1"])])
+    assert not ok and not mixed
 
 
 if __name__ == "__main__":

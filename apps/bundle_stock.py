@@ -27,8 +27,10 @@ def _parse_tk(raw: bytes):
     return nv_parsers.parse_tiktok_picking(raw)
 
 
-C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链接（卖家 SKU 如 <b>Xmas A-S、Cute B-M、Classic C-L</b>）。"
-       "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。"
+C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链接（卖家 SKU 如 <b>Xmas A-S、Cute B-M、Classic C-L</b>）"
+       "和 <b>CHRISTMAS GIFT BOX</b> 链接（卖家 SKU 如 <b>Classic Red-S、Winter Frost-M、Cozy Christmas-L、Ruby Snow-S</b>）。"
+       "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。CHRISTMAS GIFT BOX 链接这页只扣 4 款指甲，"
+       "卸甲笔和圣诞礼盒是 B 链商品，在「B 链库存扣减」页扣，没有随机赠品。"
        "<b>不用记先后顺序</b>：① 的库存和 TikTok List 都在今日文件里时，程序会自动算好含 Bundle 的库存（② ③ 直接用，① 页一键复制的也是它）；这页用来看 Bundle 的明细。")
 
 # ───────────────────────── 1. 文件 ─────────────────────────
@@ -138,11 +140,11 @@ if len(neg):
 n_orders = sum(o["件数"] for o in orders)
 n_rand = sum(o["随机赠品"] for o in orders)
 if not moves:
-    nvr.check("本次没有识别到 Bundle 订单", f"这次用了 {len(recon)} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic），库存不变。",
+    nvr.check("本次没有识别到 Bundle 订单", f"这次用了 {len(recon)} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic / CHRISTMAS GIFT BOX），库存不变。",
               fix="如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
 else:
     nvr.done(f"Bundle 扣减完成：{n_orders} 个 bundle，共扣 {int(sdf['减扣数量'].sum())} 件，涉及 {len(sdf)} 个 SKU",
-             "每个 bundle = 4 款同尺码指甲 + 1 款固定赠品")
+             "每个 bundle = 4 款同尺码指甲 + 1 款固定赠品；CHRISTMAS GIFT BOX 链接 = 4 款同尺码指甲（卸甲笔、圣诞礼盒在 B 链页扣）")
 if n_rand:
     nvr.check(f"{n_rand} 个随机赠品还没扣库存", "顾客不能指定，送哪款由仓库挑。挑完后按平时的「其它出库」登记，由 ① 扣。",
               fix="随机赠品算在 ① 的「其它出库扣减」里（登记款式 + 尺码），别在这页重复扣。", level="idle")

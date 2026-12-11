@@ -183,6 +183,66 @@ def rule_xmas_box(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok_picki
     return res
 
 
+GIFTBOX_NAME = "CHRISTMAS GIFT BOX 链接（卸甲笔 + 圣诞礼盒）"
+
+
+def rule_giftbox_bchain(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok_picking) -> R.SourceResult:
+    """TikTok List 里 CHRISTMAS GIFT BOX 链接的卖家 SKU（Classic Red-S 等）：每卖 1 件扣 1 支卸甲笔 + 1 个圣诞礼盒（× 件数）。
+    4 副指甲不在这里扣（Bundle 库存扣减页 / ① 一键复制那一列扣）。
+
+    每样只扣一遍（Ava 12-11）：同一个订单里如果卸甲笔（NRP001）自己也占了一行，rule_backend 已经按那一行扣过了，
+    这里就少扣那么多，并列进「说明」让人知道。圣诞礼盒 NGB001 是内部耗材，订单行里出现也不会被 rule_backend 扣，所以这里照扣。
+    同一份 PDF 只算一次；同一行（订单号 + 卖家 SKU + 数量）出现在两份 List 里也只算一次。"""
+    import hashlib
+
+    import bundle_rules as BR
+    res = R.SourceResult(GIFTBOX_NAME)
+    seen_f, seen_r = set(), set()
+    rows = []
+    for fname, raw in tk_files:
+        h = hashlib.md5(raw).hexdigest()
+        if h in seen_f:
+            continue
+        seen_f.add(h)
+        for row in parse_tk(raw)["rows"]:
+            key = (tuple(sorted(row["订单号"])), BR._norm(row["Seller SKU"]), row["数量"])
+            if row["订单号"] and key in seen_r:
+                continue
+            seen_r.add(key)
+            rows.append({**row, "_f": fname})
+    # 同一订单里，B 链商品自己那一行已经被 rule_backend 扣了多少（按 key）
+    already: Dict[str, Dict[str, int]] = {}
+    for row in rows:
+        oid = ",".join(sorted(row["订单号"]))
+        if not oid:
+            continue
+        for k in BC.keys_in_sku(row["Seller SKU"]):
+            already.setdefault(oid, {})
+            already[oid][k] = already[oid].get(k, 0) + int(row["数量"]) * BC.BY_KEY[k]["per_order"]
+    for row in rows:
+        info = BR.lookup(row["Seller SKU"])
+        if not info or info["link"] != BR.GIFTBOX_LINK:
+            continue
+        oid = ",".join(sorted(row["订单号"]))
+        qty = int(row["数量"])
+        base = {"来源": res.name, "表第几行": f"{row['_f']} 第{row['页码']}页", "订单/记录": oid,
+                "款式": info["seller_sku"], "Seller SKU": row["Seller SKU"]}
+        for k, per in BR.giftbox_bchain_items(info):
+            need = per * qty
+            done = min(need, already.get(oid, {}).get(k, 0)) if oid else 0
+            if done:
+                already[oid][k] -= done
+            name = BC.BY_KEY[k]["name"]
+            if need - done:
+                res.moves.append({**base, "商品": name, "key": k, "数量": -(need - done),
+                                  "说明": f"CHRISTMAS GIFT BOX 链接（{qty} 件 × {per}）"
+                                          + (f"，订单里{name}自己那一行已扣 {done}，这里少扣 {done}" if done else "")})
+            if done:
+                res.infos.append({**base, "数量": done, "说明": f"这单里{name}自己也有一行，已按那一行扣 {done}，没有重复扣"})
+        res.picked_rows += 1
+    return res
+
+
 def run(tables: Dict[str, Tuple[str, pd.DataFrame]], T: date, Y: date, inv: BChainInventory):
     """特殊订单各表里的 B 链商品。返回 (results, overview, missing)，格式同 inv_rules.run_special。"""
     results, _, missing = R.run_special(tables, T, Y, inv)

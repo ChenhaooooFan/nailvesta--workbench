@@ -211,7 +211,7 @@ if _bo:
     nvr.done(f"Bundle：{sum(o['件数'] for o in _bo)} 个，已含在一键复制的这一列里",
              "4 款指甲 + 固定赠品各扣 1，② ③ 用的也是这一份。明细去「Bundle 库存扣减」页看；随机赠品不扣，登记「其它出库」。")
 elif not _bu:
-    nvr.info("今天的 TikTok List 里没有 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic）。"
+    nvr.info("今天的 TikTok List 里没有 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic / CHRISTMAS GIFT BOX）。"
              "如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
 if _bu:
     nvr.check(f"{len(_bu)} 行看起来是 Bundle，但认不出卖家 SKU → Bundle 没扣", "请去「Bundle 库存扣减」页看明细。", level="bad",

@@ -1,0 +1,465 @@
+{
+  "CHRISTMAS GIFT BOX": {
+    "fixed_gift": "Remover Pen（卸甲笔 NRP001，B链库存）",
+    "packaging": "Christmas Gift Box（圣诞礼盒 NGB001）",
+    "random_gift": "无",
+    "seller_skus": {
+      "Classic Red-S": [
+        {
+          "sku": "NOJ046-S",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-S",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-S",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "款式"
+        },
+        {
+          "sku": "NIF002-S",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Classic Red-M": [
+        {
+          "sku": "NOJ046-M",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-M",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-M",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "款式"
+        },
+        {
+          "sku": "NIF002-M",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Classic Red-L": [
+        {
+          "sku": "NOJ046-L",
+          "qty": 1,
+          "name": "Peppermint Bow",
+          "type": "款式"
+        },
+        {
+          "sku": "NPX022-L",
+          "qty": 1,
+          "name": "Merry Charm",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF021-L",
+          "qty": 1,
+          "name": "Candy Cane",
+          "type": "款式"
+        },
+        {
+          "sku": "NIF002-L",
+          "qty": 1,
+          "name": "Gingerbread",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Winter Frost-S": [
+        {
+          "sku": "NVX008-S",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-S",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF018-S",
+          "qty": 1,
+          "name": "Glacier Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-S",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Winter Frost-M": [
+        {
+          "sku": "NVX008-M",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-M",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF018-M",
+          "qty": 1,
+          "name": "Glacier Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-M",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Winter Frost-L": [
+        {
+          "sku": "NVX008-L",
+          "qty": 1,
+          "name": "Sapphire Flake",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ011-L",
+          "qty": 1,
+          "name": "Snowy Comet",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF018-L",
+          "qty": 1,
+          "name": "Glacier Bloom",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ014-L",
+          "qty": 1,
+          "name": "Snow Pixie",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Cozy Christmas-S": [
+        {
+          "sku": "NOF067-S",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF022-S",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-S",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-S",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Cozy Christmas-M": [
+        {
+          "sku": "NOF067-M",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF022-M",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-M",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-M",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Cozy Christmas-L": [
+        {
+          "sku": "NOF067-L",
+          "qty": 1,
+          "name": "Twinkle Knit",
+          "type": "款式"
+        },
+        {
+          "sku": "NPF022-L",
+          "qty": 1,
+          "name": "Holiday Sparkl",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ050-L",
+          "qty": 1,
+          "name": "Jolly Snowman",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF019-L",
+          "qty": 1,
+          "name": "Twinkle Christmas",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Ruby Snow-S": [
+        {
+          "sku": "NOJ010-S",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-S",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-S",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-S",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Ruby Snow-M": [
+        {
+          "sku": "NOJ010-M",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-M",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-M",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-M",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ],
+      "Ruby Snow-L": [
+        {
+          "sku": "NOJ010-L",
+          "qty": 1,
+          "name": "Rosé Noir",
+          "type": "款式"
+        },
+        {
+          "sku": "NOF020-L",
+          "qty": 1,
+          "name": "Garnet Muse",
+          "type": "款式"
+        },
+        {
+          "sku": "NPJ018-L",
+          "qty": 1,
+          "name": "Frost Ruby",
+          "type": "款式"
+        },
+        {
+          "sku": "NOJ008-L",
+          "qty": 1,
+          "name": "Crystal Whisper",
+          "type": "款式"
+        },
+        {
+          "sku": "NRP001",
+          "qty": 1,
+          "name": "Remover Pen",
+          "type": "固定赠品"
+        },
+        {
+          "sku": "NGB001",
+          "qty": 1,
+          "name": "Christmas Gift Box",
+          "type": "包装"
+        }
+      ]
+    }
+  }
+}
