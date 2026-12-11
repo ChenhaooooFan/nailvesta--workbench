@@ -175,6 +175,22 @@ if tk:
     except Exception as ex:  # noqa: BLE001
         nvr.stop("圣诞礼盒装订单读不出来", f"{type(ex).__name__}: {ex}", fix="把这句话截图发给管程序的人。")
 
+# ───────────────────────── 4a2. CHRISTMAS GIFT BOX 链接的固定赠品 ─────────────────────────
+# 卖家 SKU Classic Red / Winter Frost / Cozy Christmas / Ruby Snow × S/M/L：每卖 1 件扣 1 支卸甲笔 + 1 个圣诞礼盒
+# （同一订单里卸甲笔自己有一行的，上面「后台订单」已经扣了，这里不重复扣）
+if tk:
+    try:
+        gres = B.rule_giftbox_bchain(tk, parse_tk=_parse_tk)
+        results.append(gres)
+        overview.append(B.overview_row(gres, f"{len(tk)} 份 List"))
+        if gres.moves:
+            _pen = -sum(m["数量"] for m in gres.moves if m["key"] == "remover_pen")
+            _box = -sum(m["数量"] for m in gres.moves if m["key"] == "xmas_box")
+            nvr.done(f"CHRISTMAS GIFT BOX 链接：{gres.picked_rows} 行订单，扣 {_pen} 支卸甲笔 + {_box} 个圣诞礼盒",
+                     "这个链接每卖 1 件扣 1 支卸甲笔 + 1 个圣诞礼盒（订单里卸甲笔自己有一行的不重复扣）；4 副指甲在 Bundle 库存扣减页扣。")
+    except Exception as ex:  # noqa: BLE001
+        nvr.stop("CHRISTMAS GIFT BOX 订单读不出来", f"{type(ex).__name__}: {ex}", fix="把这句话截图发给管程序的人。")
+
 if any(m["key"] == "xmas_box" for r in results for m in r.moves) and "xmas_box" not in inv.row_of:
     nvr.check("B 链库存表里没有「圣诞礼盒」这一行 → 礼盒今天的扣减没地方记（美甲精华笔照扣）",
               "程序按 SKU 编码 NGB001 认这一行（SKU 编码空着时按产品名称「圣诞礼盒」认）。",

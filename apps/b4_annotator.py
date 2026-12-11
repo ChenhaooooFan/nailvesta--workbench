@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from nv_report import Report
 import bundle_rules as BR
+import xmas_gift_rules as XG
 
 # ── Locate a CJK-capable TTF/TTC font ───────────────────────────────────────
 @st.cache_resource(show_spinner="加载字体中…")
@@ -348,6 +349,7 @@ with st.spinner("正在匹配并标注..."):
 
         page_items = {}        # page_idx -> [(text, color)]
         report = []
+        b4_gift_oids, b4_check_oids = set(), set()   # 12-11：圣诞款提醒跟 B4 表指定赠品二选一
 
         for i, r in df.iterrows():
             gifts = gift_lines_of(r)
@@ -389,10 +391,12 @@ with st.spinner("正在匹配并标注..."):
                 o = full[0]
                 rec["slip页码"] = pages_str(o)
                 if gifts:
+                    b4_gift_oids.add(o["oid"])
                     rec["状态"] = "✅ 已标注（喷黄）"
                     page_items.setdefault(o["stamp_page"], []).extend(
                         (g, YELLOW) for g in gifts)
                 else:
+                    b4_check_oids.add(o["oid"])
                     rec["状态"] = "⚠️ 未标注 · 需核对"
                     rec["需要核对的地方"] = "三项都对上，但 B4 表「款式 + 库位」是空的" + (f"（备注：{note}）" if note else "")
                     page_items.setdefault(o["stamp_page"], []).append(
@@ -405,6 +409,7 @@ with st.spinner("正在匹配并标注..."):
                 rec["slip页码"] = "、".join(pages_str(o) for o, *_ in strong)
                 rec["需要核对的地方"] = "；".join(diff_txt(*s) for s in strong)
                 for o, k_t, k_h, k_o in strong:
+                    b4_check_oids.add(o["oid"])
                     bad = [n for n, ok in (("Tracking尾号", k_t), ("Handle", k_h), ("Order ID", k_o)) if not ok]
                     page_items.setdefault(o["stamp_page"], []).append((
                         f"未喷黄·请核对B4表（{'、'.join(bad)}不一致，表{short_id(sorted(r['_oids'])[0]) if r['_oids'] else ''}）：{gift_txt}",
@@ -460,6 +465,27 @@ with st.spinner("正在匹配并标注..."):
                 page_items.setdefault(pno - 1, []).append(
                     ("未标赠品·请核对：这页有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
 
+        # 12-11：买 4 副指甲且有圣诞款 → 「必须送一款圣诞款」（规则在 xmas_gift_rules.py）。
+        #   跟 B4 表指定赠品二选一：B4 表已喷黄的单不标；B4 表有记录但没对上的单只贴核对提醒。
+        xmas_note, xmas_note_unsure, xmas_note_b4 = [], [], []
+        for o in orders.values():
+            if o["oid"] in b4_gift_oids:
+                continue
+            xv = XG.check_order([pl_pages[p] for p in o["pages"]])
+            if xv["verdict"] == "no":
+                continue
+            if o["oid"] in b4_check_oids:
+                xmas_note_b4.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append(
+                    (f"请核对：这单满 4 副且有圣诞款；B4 表那条确认是这单 → 只放 B4 表的赠品，不是 → {XG.NOTE_TEXT}", ORANGE))
+            elif xv["verdict"] == "yes":
+                xmas_note.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append((XG.NOTE_TEXT, YELLOW))
+            else:
+                xmas_note_unsure.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append(
+                    (f"请核对：这单有圣诞款，但程序数不准几副指甲；满 4 副的话{XG.NOTE_TEXT}", ORANGE))
+
         # 满额送笔：标签放进同一块里（蓝色），贴在各订单的赠品页上
         if gift_plan:
             import gift_rules as _G
@@ -493,6 +519,21 @@ _empty = pd.DataFrame(columns=show_cols)
 def _rows(prefix):
     return rep[rep["状态"].str.startswith(prefix)][show_cols].reset_index(drop=True) if len(rep) else _empty
 
+
+# 12-11：达人单 slip 和顾客 slip 长得一样，在首页一起拖进来时会被当成顾客 slip。
+#   这批 slip 的 Buyer ID 大半是今天达人换货表里的达人、又一条 B4 都没对上 → 多半传错了，先拦下来。
+try:
+    _ex = C.tables_today().get("达人换货统计表")
+    _hcol = next((c for c in _ex["df"].columns if "handle" in str(c).lower()), None) if _ex else None
+    _kol = {norm_handle(h) for h in _ex["df"][_hcol] if str(h).strip()} if _hcol else set()
+except Exception:  # noqa: BLE001
+    _kol = set()
+_buyers = [norm_handle(o["buyer"]) for o in orders.values() if o.get("buyer")]
+_kol_hit = sum(1 for b in _buyers if b in _kol)
+if _kol and not n_ok and _kol_hit >= max(2, len(_buyers) // 2):
+    nvr.stop(f"这份 slip 看起来是「达人单」slip：{_kol_hit} / {len(_buyers)} 单的 Buyer ID 是达人换货表里的达人",
+             "B4 一条都没对上。达人单 slip 应该在「达人换货标注」页用。",
+             fix="上面「TikTok Packing Slip PDF」换成顾客订单的 slip 再跑；这份拿去「达人换货标注」页。")
 
 if n_sci_oid:
     nvr.stop(f"B4 表里 {n_sci_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
@@ -572,6 +613,23 @@ if bundle_orders:
                                    "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
                                    "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}
                                   for o, hs in bundle_orders for h in hs]))
+def _xmas_rows(lst):
+    return pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "读到的指甲副数": v["nails"],
+                          "圣诞款": "、".join(v["xmas"])} for o, v in lst])
+
+
+if xmas_note:
+    nvr.done(f"圣诞款提醒：{len(xmas_note)} 单买满 {XG.MIN_NAILS} 副且有圣诞款，已标「{XG.NOTE_TEXT}」",
+             "顾客在 B4 表指定了赠品的单不标（只放指定的那款）；Bundle 里的指甲、配件、NF001 不算副数。",
+             detail=_xmas_rows(xmas_note))
+if xmas_note_unsure:
+    nvr.check(f"圣诞款提醒：{len(xmas_note_unsure)} 单有圣诞款，但数不准几副指甲 → 没标", level="warn",
+              detail=_xmas_rows(xmas_note_unsure),
+              fix=f"打开这几页数一下：满 {XG.MIN_NAILS} 副指甲（不算配件）→ 手写「{XG.NOTE_TEXT}」。")
+if xmas_note_b4:
+    nvr.check(f"圣诞款提醒：{len(xmas_note_b4)} 单满 {XG.MIN_NAILS} 副且有圣诞款，但 B4 表那条没对上 → 没标", level="warn",
+              detail=_xmas_rows(xmas_note_b4),
+              fix=f"先按上面「赠品没喷黄」核对 B4 表：确认顾客指定了赠品 → 只放指定的那款；不是这单 → 手写「{XG.NOTE_TEXT}」。")
 nvr.done("已喷黄", f"{int(n_ok)} 条赠品")
 nvr.done("slip", f"{len(pl_pages)} 页 / {len(orders)} 单")
 if highlighted_qty:
@@ -593,21 +651,22 @@ if gift_res is not None:
                        file_name=f"满额赠品核对_{C.today()}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="gp_xlsx")
 c1.download_button("下载标注后的 PDF", data=output.getvalue(),
-                   file_name="packing_slip_annotated.pdf", mime="application/pdf", type="primary")
+                   file_name=f"B4赠品已标注_{C.today()}.pdf", mime="application/pdf", type="primary")
 c2.download_button("下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="B4_核对清单.csv", mime="text/csv")
+                   file_name=f"B4_核对清单_{C.today()}.csv", mime="text/csv")
 
 st.subheader(f"程序已标注（喷黄）：{n_ok} 条")
 st.dataframe(_rows("✅"), hide_index=True, width="stretch")
 
 # ── Page Previews ────────────────────────────────────────────────────────────
+# 12-11：以前每一页都画成 2.5 倍大图（折叠里也照画），单多时整页很卡。
+# 现在默认只画「需核对」的页；其余的页用下拉框挑一页看，看哪页才画哪页。
 if page_items:
     st.markdown("---")
-    st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
-    doc2 = fitz.open(stream=output.getvalue(), filetype="pdf")
-    for page_idx in sorted(page_items):
+    _pdf_out = output.getvalue()
+
+    def _tags(page_idx):
         items = page_items[page_idx]
-        has_warn = any(c == ORANGE for _, c in items)
         tags = []
         if any(c == PEN_BLUE for _, c in items):
             tags.append("🖊 满额送笔")
@@ -615,16 +674,30 @@ if page_items:
             tags.append("🎁 已喷黄")
         if any(c == DEEP_ORANGE for _, c in items):
             tags.append("🎄 Bundle 赠品")
-        if has_warn:
+        if any(c == ORANGE for _, c in items):
             tags.append("⚠️ 需核对")
         if page_idx in qty_pages:
             tags.append("🔴 数量>1")
         oid = next((o["oid"] for o in orders.values() if page_idx in o["pages"]), "")
-        with st.expander(f"第 {page_idx + 1} 页　Order {oid}　{'　'.join(tags)}",
-                         expanded=has_warn):
-            for text, color in items:
-                (st.warning if color == ORANGE else st.markdown)(
-                    text if color == ORANGE else f"🎁 {text}")
-            pix = doc2[page_idx].get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
-            st.image(pix.tobytes("png"), width="stretch")
-    doc2.close()
+        return f"第 {page_idx + 1} 页　Order {oid}　{'　'.join(tags)}"
+
+    def _show_page(page_idx):
+        for text, color in page_items[page_idx]:
+            (st.warning if color == ORANGE else st.markdown)(text if color == ORANGE else f"🎁 {text}")
+        st.image(C.pdf_page_png(_pdf_out, page_idx), width="stretch")
+
+    warn_pages = [i for i in sorted(page_items) if any(c == ORANGE for _, c in page_items[i])]
+    rest_pages = [i for i in sorted(page_items) if i not in warn_pages]
+    st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
+    if warn_pages:
+        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。")
+        for page_idx in warn_pages:
+            with st.expander(_tags(page_idx), expanded=True):
+                _show_page(page_idx)
+    else:
+        C.hint("没有需核对的页。想抽查哪页，在下面挑。")
+    if rest_pages:
+        _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页，选哪页才画哪页）", [None] + rest_pages, key="b4_prev_pick",
+                             format_func=lambda i: "— 选一页 —" if i is None else _tags(i))
+        if _pick is not None:
+            _show_page(_pick)

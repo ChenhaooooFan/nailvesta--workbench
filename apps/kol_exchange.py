@@ -12,6 +12,7 @@ from nv_report import Report
 
 pdf_file = C.file_input("达人单 Slip", "达人单 Packing Slip PDF", key="kx_pdf", types=["pdf"])
 csv_file = C.file_input("达人换货统计表", "达人换货统计表（Lark 导出 CSV）", key="kx_csv", types=["csv"])
+cat_file = C.file_input("产品图册", "产品图册（可选：表里「发货库位」没写时用它补）", key="kx_cat", types=["csv"], optional=True)
 C.hint("按<b>达人Handle</b>（slip 上的 Buyer ID）找到那一单：slip 上<b>原款式那几行画红叉</b>，"
        "空白处<b>标绿写要发的款式 ｜ 库位 尺码</b>（表里「发货款式」列了几款就写几行，打包只看绿色）。"
        "对不上的不乱划，贴橙色「请核对」。")
@@ -29,8 +30,16 @@ if table.empty:
     st.warning("换货表里没有内容。")
     st.stop()
 
+cat_locs = {}
+if cat_file is not None:
+    try:
+        cat_locs = K.catalog_locations(pd.read_csv(cat_file, dtype=str, encoding="utf-8-sig", keep_default_na=False)
+                                       .rename(columns=lambda c: str(c).strip()))
+    except Exception:  # noqa: BLE001
+        cat_locs = {}
+
 with st.spinner("正在匹配并标注…"):
-    pdf_out, res, info = K.run(pdf_file.getvalue(), table)
+    pdf_out, res, info = K.run(pdf_file.getvalue(), table, catalog_locs=cat_locs)
 
 chk = res[res["状态"].str.startswith("⚠️")]
 none = res[res["状态"].str.startswith("➖")]
@@ -46,6 +55,9 @@ if info["no_oid"]:
               detail=pd.DataFrame({"slip页码": info["no_oid"]}), fix="确认传的是 TikTok 导出的 slip 原件。")
 nvr.done("已标注", f"{int(res['状态'].str.contains('已标注').sum())} 单换货（原款画叉 + 标绿）")
 nvr.done("slip", f"{info['n_pages']} 页 / {info['n_orders']} 单")
+if info.get("n_from_catalog"):
+    nvr.info(f"换货表没写库位的 {info['n_from_catalog']} 款，已按产品图册补上",
+             "slip 上这几款的库位后面写着「（图册）」。想以后不用补，可以在 Lark 换货表把「发货库位」填上。")
 if len(none):
     nvr.info(f"换货表里有、但这批 slip 里没有的达人：{len(none)} 个", "多半是之前批次的记录，或这个达人的单不在这份 slip 里。",
              detail=none[["表第几行", "达人Handle", "按此发货（标绿）"]].reset_index(drop=True))
@@ -69,6 +81,7 @@ C.copy_button("\n".join(t4["Tracking后四位"].fillna("")), "复制 Tracking �
 st.dataframe(t4, hide_index=True, width="stretch")
 
 # ── 预览 ──
+# 12-11：只画「需核对」的页（以前每页都画 2.5 倍大图，单多时卡）；其余的挑一页看
 if info["stamped_pages"]:
     st.markdown("---")
     st.subheader(f"已标注的页面预览（共 {len(info['stamped_pages'])} 页）")
@@ -77,12 +90,23 @@ if info["stamped_pages"]:
         for p in str(r["slip页码"]).split("、"):
             if p:
                 by_page.setdefault(int(p) - 1, []).append(r)
-    doc = fitz.open(stream=pdf_out, filetype="pdf")
-    for p in info["stamped_pages"]:
-        rows = by_page.get(p, [])
-        warn = any(str(r["状态"]).startswith("⚠️") for r in rows)
-        who = "、".join(r["达人Handle"] for r in rows)
-        with st.expander(f"第 {p + 1} 页　{who}　{'⚠️ 需核对' if warn else '✅'}", expanded=warn):
-            pix = doc[p].get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
-            st.image(pix.tobytes("png"), width="stretch")
-    doc.close()
+
+    def _warn(p):
+        return any(str(r["状态"]).startswith("⚠️") for r in by_page.get(p, []))
+
+    def _title(p):
+        who = "、".join(r["达人Handle"] for r in by_page.get(p, []))
+        return f"第 {p + 1} 页　{who}　{'⚠️ 需核对' if _warn(p) else '✅'}"
+
+    warn_pages = [p for p in info["stamped_pages"] if _warn(p)]
+    rest_pages = [p for p in info["stamped_pages"] if not _warn(p)]
+    if warn_pages:
+        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。")
+    for p in warn_pages:
+        with st.expander(_title(p), expanded=True):
+            st.image(C.pdf_page_png(pdf_out, p), width="stretch")
+    if rest_pages:
+        _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页）", [None] + rest_pages, key="kx_prev_pick",
+                             format_func=lambda i: "— 选一页 —" if i is None else _title(i))
+        if _pick is not None:
+            st.image(C.pdf_page_png(pdf_out, _pick), width="stretch")

@@ -180,48 +180,77 @@ try{{navigator.clipboard.writeText(t.value).then(ok,function(){{document.execCom
                      hide_index=True, width="stretch", height=min(420, 38 + 35 * max(1, len(later))))
     rep.render()
 
-st.markdown("<div class='nv-h2' style='margin-top:22px'>② 第一次用：装书签（每台电脑装一次）</div>"
-            "<div class='nv-s'>Chrome / Edge 都可以，Mac / Windows 一样。看不到书签栏：Mac 按 Cmd+Shift+B，Windows 按 Ctrl+Shift+B。"
-            "书签更新过（页面最下面的版本号变了）要删掉旧的重新拖一次。</div>", unsafe_allow_html=True)
+# 下半页：② 装书签（方法二收起来）③ 每天怎么做；规则收进折叠，安全说明和版本号放最下面一行
+_CSS = """<style>
+.pc-steps{background:#fff;border:1px solid var(--nv-line2);border-radius:14px;overflow:hidden}
+.pc-step{display:flex;gap:14px;align-items:flex-start;padding:12px 18px;border-top:1px solid var(--nv-line)}
+.pc-step:first-child{border-top:0}
+.pc-n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--nv-tint);color:var(--nv-accent);
+  font-weight:700;font-size:13px;display:grid;place-items:center;margin-top:1px}
+.pc-n.e{background:none;font-size:15px}
+.pc-step b{display:block;font-size:14px;font-weight:600;color:var(--nv-ink);line-height:1.5}
+.pc-step .nv-s{display:block;line-height:1.6;margin-top:1px}
+</style>"""
+
+
+def _rows(rows):
+    return "<div class='pc-steps'>" + "".join(
+        f"<div class='pc-step'><span class='pc-n{' e' if not k.isdigit() else ''}'>{k}</span>"
+        f"<div><b>{t}</b><span class='nv-s'>{d}</span></div></div>" for k, t, d in rows) + "</div>"
+
+
+st.markdown(_CSS + "<div class='nv-h2' style='margin-top:26px'>② 第一次用：装书签"
+            "<span class='nv-s'>每台电脑装一次，Chrome / Edge、Mac / Windows 都一样</span></div>", unsafe_allow_html=True)
+_FRAME_CSS = """
+body{margin:0;font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#2B2024;background:transparent}
+.s{font-size:12.5px;color:#7B6A70}
+"""
 components.html(f"""
-<!doctype html><html><head><meta charset="utf-8"><style>
-body{{margin:0;font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#2B2024;background:transparent}}
-.row{{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}}
-.card{{flex:1;min-width:260px;background:#fff;border:1px solid #E7D2D9;border-radius:12px;padding:14px 16px}}
-.card b{{display:block;margin-bottom:6px}}
-a.bm{{display:inline-block;background:#B4305F;color:#fff;text-decoration:none;font-weight:700;padding:9px 18px;border-radius:10px;cursor:grab;margin:6px 0}}
-.s{{font-size:12.5px;color:#7B6A70}}
-textarea{{width:100%;height:58px;font-size:11px;border:1px solid #E7D2D9;border-radius:8px;resize:none;color:#7B6A70}}
-button{{border:1px solid #E7D2D9;background:#fff;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:13px}}
-</style></head><body><div class="row">
-<div class="card"><b>方法一：拖到书签栏（推荐）</b>
+<!doctype html><html><head><meta charset="utf-8"><style>{_FRAME_CSS}
+.card{{background:#fff;border:1px solid #E7D2D9;border-radius:14px;padding:14px 18px;display:flex;gap:18px;align-items:center;box-sizing:border-box}}
+a.bm{{flex:none;display:inline-block;background:#B4305F;color:#fff;text-decoration:none;font-weight:700;padding:9px 20px;border-radius:10px;cursor:grab}}
+.t{{font-weight:600}}
+</style></head><body><div class="card">
 <a class="bm" href="{BOOKMARK}" onclick="alert('不要在这里点：按住它，拖到浏览器上方的书签栏里。');return false;">促销巡检</a>
-<div class="s">按住上面的粉色按钮，拖到浏览器顶部的书签栏，松手就装好了。</div></div>
-<div class="card"><b>方法二：拖不动时，手动添加</b>
-<div class="s">① 点「复制书签代码」 ② 右键书签栏 →「添加网页 / 添加收藏」 ③ 名称写「促销巡检」，网址粘贴刚才复制的代码 → 保存</div>
+<div><div class="t">按住左边的粉色按钮，拖到浏览器顶部的书签栏，松手就装好了。</div>
+<div class="s">看不到书签栏：Mac 按 Cmd+Shift+B，Windows 按 Ctrl+Shift+B。</div></div>
+</div></body></html>
+""", height=84)
+with st.expander("拖不动？手动添加书签"):
+    components.html(f"""
+<!doctype html><html><head><meta charset="utf-8"><style>{_FRAME_CSS}
+ol{{margin:0 0 10px 0;padding-left:20px}}
+textarea{{width:100%;height:34px;font-size:11px;border:1px solid #E7D2D9;border-radius:8px;resize:none;color:#7B6A70;box-sizing:border-box}}
+button{{background:#B4305F;color:#fff;border:0;border-radius:8px;padding:6px 14px;cursor:pointer;font-size:13px;font-weight:700;margin-top:6px}}
+</style></head><body>
+<ol><li>点下面的「复制书签代码」</li><li>右键书签栏 →「添加网页 / 添加收藏」</li>
+<li>名称写「促销巡检」，网址粘贴刚才复制的代码 → 保存</li></ol>
 <textarea id="code" readonly>{BOOKMARK}</textarea>
 <button onclick="var t=document.getElementById('code');t.select();try{{navigator.clipboard.writeText(t.value).then(function(){{ok()}},function(){{document.execCommand('copy');ok()}})}}catch(e){{document.execCommand('copy');ok()}}">复制书签代码</button>
-<span id="ok" class="s"></span></div>
-</div><script>function ok(){{document.getElementById('ok').textContent=' 已复制';}}</script></body></html>
-""", height=230)
+<span id="ok" class="s"></span>
+<script>function ok(){{document.getElementById('ok').textContent=' 已复制';}}</script></body></html>
+""", height=160)
 
-st.markdown("""
-<div class='nv-h2' style='margin-top:18px'>③ 每天巡检怎么做</div>
-<div class='nv-lst'>
-<div class='nv-lr'><b>1. 图册名单</b><div class='nv-s'>在上面传今天的产品图册（今天别的程序已经传过就会直接用），点「复制图册名单」。图册没改过就不用重新复制。</div></div>
-<div class='nv-lr'><b>2. 逐个打开活动，点书签</b><div class='nv-s'>Main Flash Sale、Top Trend、POSTLIVE、50% 那个活动……打开活动详情页（能看到 Product name / Deal price / Action 那张表），点书签。第一次会让你粘贴名单；之后直接开始读，读的时候不要动页面。</div></div>
-<div class='nv-lr'><b>3. 只改标红的</b><div class='nv-s'>右边面板列出要改的款，点一行跳到那个 SKU；红底要改，黄底请确认。改完点「重新巡检」，看到「✅ 全部正确」就是这个活动查完了。</div></div>
-<div class='nv-lr'><b>4. 需要报给别人时</b><div class='nv-s'>点「复制问题清单」，直接粘贴到 Lark。</div></div>
-</div>
-<div class='nv-h2' style='margin-top:18px'>它按什么规则查</div>
-<div class='nv-lst'>
-<div class='nv-lr'><b>🔴 应该 5 折</b><div class='nv-s'>图册里是待下架、【新】加入 Secret Collection 时间已经到了，但不是 50% off。</div></div>
-<div class='nv-lr'><b>🔴 不该 5 折 / 还没到 5 折时间</b><div class='nv-s'>是 50% off，但图册里不是待下架，或者是待下架但时间还没到。</div></div>
-<div class='nv-lr'><b>🔴 和本链正常折扣不一样</b><div class='nv-s'>不该 5 折的款，要和这个链接里其它不该 5 折的款一样（比如 Main 里都是 20% off）。</div></div>
-<div class='nv-lr'><b>🔴 开关关了 / 同一款尺码折扣不一样</b><div class='nv-s'>Action 开关必须开；同一款的 S / M / L 折扣必须一样。</div></div>
-<div class='nv-lr'><b>🟡 图册里找不到 / 待下架但没填时间</b><div class='nv-s'>TikTok 上的款名在图册「款式英文名称」里对不上，或者图册没填时间，没法判断，请人看一眼。</div></div>
-<div class='nv-lr'><b>⚠️ 没读全</b><div class='nv-s'>面板会写「读到 几 / 几」。没读全的话结果不算数，再点一次书签。</div></div>
-</div>
-<div class='nv-s' style='margin-top:14px'>安全：书签只读你屏幕上已经显示的内容，不会改任何价格，也不会另外访问 TikTok；用的是你自己的浏览器和网络，和你平时手动看一样。图册名单只存在你这台电脑的浏览器里。</div>
-""", unsafe_allow_html=True)
-st.markdown(f"<div class='nv-s' style='margin-top:8px'>书签版本 v{BM_VER}（书签面板底部也写着版本号，不一样就删掉旧书签重新拖一次）</div>", unsafe_allow_html=True)
+st.markdown("<div class='nv-h2'>③ 每天巡检怎么做</div>" + _rows([
+    ("1", "复制图册名单", "在上面传今天的产品图册（别的程序今天已经传过就直接用），点「复制图册名单」。图册没改过就不用重新复制。"),
+    ("2", "逐个打开活动，点书签", "Main Flash Sale、Top Trend、POSTLIVE、50% 那个活动……打开活动详情页（能看到 Product name / Deal price / "
+                         "Action 那张表），点书签。第一次会让你粘贴名单；之后直接开始读，读的时候不要动页面。"),
+    ("3", "只改标红的", "右边面板列出要改的款，点一行跳到那个 SKU；红底要改，黄底请确认。改完点「重新巡检」，看到「✅ 全部正确」就是这个活动查完了。"),
+    ("4", "需要报给别人时", "点「复制问题清单」，直接粘贴到 Lark。"),
+]), unsafe_allow_html=True)
+
+st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+with st.expander("标红 / 标黄是什么意思？（它按什么规则查）"):
+    st.markdown(_rows([
+        ("🔴", "应该 5 折", "图册里是待下架、【新】加入 Secret Collection 时间已经到了，但不是 50% off。"),
+        ("🔴", "不该 5 折 / 还没到 5 折时间", "是 50% off，但图册里不是待下架，或者是待下架但时间还没到。"),
+        ("🔴", "和本链正常折扣不一样", "不该 5 折的款，要和这个链接里其它不该 5 折的款一样（比如 Main 里都是 20% off）。"),
+        ("🔴", "开关关了 / 同一款尺码折扣不一样", "Action 开关必须开；同一款的 S / M / L 折扣必须一样。"),
+        ("🟡", "图册里找不到 / 待下架但没填时间", "TikTok 上的款名在图册「款式英文名称」里对不上，或者图册没填时间，没法判断，请人看一眼。"),
+        ("⚠️", "没读全", "面板会写「读到 几 / 几」。没读全的话结果不算数，再点一次书签。"),
+    ]), unsafe_allow_html=True)
+
+st.markdown("<div class='nv-s' style='margin-top:18px;line-height:1.7'>"
+            "🔒 书签只读你屏幕上已经显示的内容，不会改任何价格，也不会另外访问 TikTok；用的是你自己的浏览器和网络，和你平时手动看一样。"
+            "图册名单只存在你这台电脑的浏览器里。<br>"
+            f"书签版本 v{BM_VER}：书签面板底部也写着版本号，不一样就删掉旧书签重新拖一次。</div>", unsafe_allow_html=True)
