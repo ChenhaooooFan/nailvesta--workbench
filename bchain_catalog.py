@@ -45,11 +45,11 @@ CATALOG = [
     dict(key="glue", name="小米胶", en="Air-Dry Nail Glue", unit="件", per_order=1,
          skus=["NAG001"], pats=[r"air[\s-]*dry", r"nail\s*glue", r"^\s*glue\s*$", r"小米胶"],
          tiktok_ids=["1732890040479486381", "1732890101581910445"]),
-    # 12-11：圣诞礼盒（Christmas bundle 订单的包装盒，不单独卖）。internal=True：没有对外 SKU / TikTok 链接，
-    # 只在 B 链库存表里占一行，只按库存表里的名字认；订单、水单、拣货单里出现的名字不会被当成它。
-    # 在 Lark B 链库存表里加一行：产品名称写「圣诞礼盒」（SKU 编码可空）。要用 SKU 的话把 skus 填上。
+    # 12-11：圣诞礼盒（Christmas bundle 订单的包装盒，不单独卖，SKU NGB001）。internal=True：不上 TikTok，
+    # 只在 B 链库存表里占一行。库存表按 SKU 编码 NGB001 认；SKU 编码空着时按产品名称「圣诞礼盒」认
+    # （名字只在读库存表时认；订单、水单、拣货单里出现的名字不会被当成它）。
     dict(key="xmas_box", name="圣诞礼盒", en="Christmas Gift Box", unit="个", per_order=1, internal=True,
-         skus=[], pats=[r"圣诞礼盒", r"christmas\s*gift\s*box"], tiktok_ids=[]),
+         skus=["NGB001"], pats=[r"圣诞礼盒", r"christmas\s*gift\s*box"], tiktok_ids=[]),
 ]
 
 BY_KEY = {p["key"]: p for p in CATALOG}
