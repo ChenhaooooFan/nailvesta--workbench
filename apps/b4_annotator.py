@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from nv_report import Report
 import bundle_rules as BR
+import xmas_gift_rules as XG
 
 # ── Locate a CJK-capable TTF/TTC font ───────────────────────────────────────
 @st.cache_resource(show_spinner="加载字体中…")
@@ -348,6 +349,7 @@ with st.spinner("正在匹配并标注..."):
 
         page_items = {}        # page_idx -> [(text, color)]
         report = []
+        b4_gift_oids, b4_check_oids = set(), set()   # 12-11：圣诞款提醒跟 B4 表指定赠品二选一
 
         for i, r in df.iterrows():
             gifts = gift_lines_of(r)
@@ -389,10 +391,12 @@ with st.spinner("正在匹配并标注..."):
                 o = full[0]
                 rec["slip页码"] = pages_str(o)
                 if gifts:
+                    b4_gift_oids.add(o["oid"])
                     rec["状态"] = "✅ 已标注（喷黄）"
                     page_items.setdefault(o["stamp_page"], []).extend(
                         (g, YELLOW) for g in gifts)
                 else:
+                    b4_check_oids.add(o["oid"])
                     rec["状态"] = "⚠️ 未标注 · 需核对"
                     rec["需要核对的地方"] = "三项都对上，但 B4 表「款式 + 库位」是空的" + (f"（备注：{note}）" if note else "")
                     page_items.setdefault(o["stamp_page"], []).append(
@@ -405,6 +409,7 @@ with st.spinner("正在匹配并标注..."):
                 rec["slip页码"] = "、".join(pages_str(o) for o, *_ in strong)
                 rec["需要核对的地方"] = "；".join(diff_txt(*s) for s in strong)
                 for o, k_t, k_h, k_o in strong:
+                    b4_check_oids.add(o["oid"])
                     bad = [n for n, ok in (("Tracking尾号", k_t), ("Handle", k_h), ("Order ID", k_o)) if not ok]
                     page_items.setdefault(o["stamp_page"], []).append((
                         f"未喷黄·请核对B4表（{'、'.join(bad)}不一致，表{short_id(sorted(r['_oids'])[0]) if r['_oids'] else ''}）：{gift_txt}",
@@ -459,6 +464,27 @@ with st.spinner("正在匹配并标注..."):
                 bundle_noid.append((pno, []))
                 page_items.setdefault(pno - 1, []).append(
                     ("未标赠品·请核对：这页有 Bundle 商品，但卖家 SKU 程序没认出来（固定赠品 + 随机赠送一款 请手动标）", ORANGE))
+
+        # 12-11：买 4 副指甲且有圣诞款 → 「必须送一款圣诞款」（规则在 xmas_gift_rules.py）。
+        #   跟 B4 表指定赠品二选一：B4 表已喷黄的单不标；B4 表有记录但没对上的单只贴核对提醒。
+        xmas_note, xmas_note_unsure, xmas_note_b4 = [], [], []
+        for o in orders.values():
+            if o["oid"] in b4_gift_oids:
+                continue
+            xv = XG.check_order([pl_pages[p] for p in o["pages"]])
+            if xv["verdict"] == "no":
+                continue
+            if o["oid"] in b4_check_oids:
+                xmas_note_b4.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append(
+                    (f"请核对：这单满 4 副且有圣诞款；B4 表那条确认是这单 → 只放 B4 表的赠品，不是 → {XG.NOTE_TEXT}", ORANGE))
+            elif xv["verdict"] == "yes":
+                xmas_note.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append((XG.NOTE_TEXT, YELLOW))
+            else:
+                xmas_note_unsure.append((o, xv))
+                page_items.setdefault(o["stamp_page"], []).append(
+                    (f"请核对：这单有圣诞款，但程序数不准几副指甲；满 4 副的话{XG.NOTE_TEXT}", ORANGE))
 
         # 满额送笔：标签放进同一块里（蓝色），贴在各订单的赠品页上
         if gift_plan:
@@ -587,6 +613,23 @@ if bundle_orders:
                                    "卖家SKU": h["info"]["seller_sku"], "件数": h["qty"],
                                    "固定赠品": f"{h['info']['fixed_gift']} {BR.size_of(h['info'])}"}
                                   for o, hs in bundle_orders for h in hs]))
+def _xmas_rows(lst):
+    return pd.DataFrame([{"slip页码": pages_str(o), "Order ID": o["oid"], "读到的指甲副数": v["nails"],
+                          "圣诞款": "、".join(v["xmas"])} for o, v in lst])
+
+
+if xmas_note:
+    nvr.done(f"圣诞款提醒：{len(xmas_note)} 单买满 {XG.MIN_NAILS} 副且有圣诞款，已标「{XG.NOTE_TEXT}」",
+             "顾客在 B4 表指定了赠品的单不标（只放指定的那款）；Bundle 里的指甲、配件、NF001 不算副数。",
+             detail=_xmas_rows(xmas_note))
+if xmas_note_unsure:
+    nvr.check(f"圣诞款提醒：{len(xmas_note_unsure)} 单有圣诞款，但数不准几副指甲 → 没标", level="warn",
+              detail=_xmas_rows(xmas_note_unsure),
+              fix=f"打开这几页数一下：满 {XG.MIN_NAILS} 副指甲（不算配件）→ 手写「{XG.NOTE_TEXT}」。")
+if xmas_note_b4:
+    nvr.check(f"圣诞款提醒：{len(xmas_note_b4)} 单满 {XG.MIN_NAILS} 副且有圣诞款，但 B4 表那条没对上 → 没标", level="warn",
+              detail=_xmas_rows(xmas_note_b4),
+              fix=f"先按上面「赠品没喷黄」核对 B4 表：确认顾客指定了赠品 → 只放指定的那款；不是这单 → 手写「{XG.NOTE_TEXT}」。")
 nvr.done("已喷黄", f"{int(n_ok)} 条赠品")
 nvr.done("slip", f"{len(pl_pages)} 页 / {len(orders)} 单")
 if highlighted_qty:
