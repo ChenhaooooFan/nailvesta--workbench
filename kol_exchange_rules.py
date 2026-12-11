@@ -324,8 +324,21 @@ def ship_lines(rec) -> List[str]:
 
 
 # ───────────────────────── 主流程 ─────────────────────────
-def run(pdf_bytes: bytes, table: pd.DataFrame):
-    """→ (标注后的 PDF bytes, 结果表 DataFrame（换货表原顺序）, slip 信息 dict)"""
+def catalog_locations(df: Optional[pd.DataFrame]) -> Dict[str, str]:
+    """产品图册 → {norm(款式英文名称): 库位}。换货表「发货库位」没写时拿它补。"""
+    out: Dict[str, str] = {}
+    if df is None or "款式英文名称" not in df.columns or "库位" not in df.columns:
+        return out
+    for nm, loc in zip(df["款式英文名称"], df["库位"]):
+        k, loc = norm_name(txt(nm)), txt(loc)
+        if k and loc:
+            out.setdefault(k, loc)
+    return out
+
+
+def run(pdf_bytes: bytes, table: pd.DataFrame, catalog_locs: Optional[Dict[str, str]] = None):
+    """→ (标注后的 PDF bytes, 结果表 DataFrame（换货表原顺序）, slip 信息 dict)
+    catalog_locs：产品图册的库位（可选）。表里「发货库位」没写的款，用图册的库位补上，标「（图册）」。"""
     orders, no_oid, n_pages = read_slip(pdf_bytes)
     by_handle: Dict[str, list] = {}
     for o in orders.values():
@@ -339,11 +352,18 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
             latest[r["h"]] = (d, r["row_no"])
 
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    n_from_catalog = 0
     stamps: Dict[int, list] = {}
     crosses = []
     res = []
     for _, r in table.iterrows():
         rec = dict(r)
+        if catalog_locs:            # 12-11：表里没写库位的，用产品图册补（只补空的，表里写了的不动）
+            add = {norm_name(x): catalog_locs[norm_name(x)] + "（图册）" for x in r["ship"]
+                   if not r["locs"].get(norm_name(x)) and catalog_locs.get(norm_name(x))}
+            if add:
+                rec["locs"] = {**r["locs"], **add}
+                n_from_catalog += len(add)
         out = {"表第几行": r["row_no"], "达人Handle": r["handle"], "Tracking后四位": "", "状态": "", "slip页码": "",
                "需要核对的地方": "", "原款式（划掉）": ", ".join(r["orig"]), "按此发货（标绿）": "；".join(
                    x.replace("达人换货：", "") for x in ship_lines(rec)), "表里原来的后四位": r["t4_table"]}
@@ -391,9 +411,10 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
                 issues.append(f"表里 Tracking 后四位是 {r['t4_table']}，slip 上是 {o['t4']}")
             if not r["ship"]:
                 issues.append("表里发货款式没填，没标绿")
-            no_loc = [s for s in r["ship"] if is_nail(s, "") and not r["locs"].get(norm_name(s))]
+            no_loc = [s for s in r["ship"] if is_nail(s, "") and not rec["locs"].get(norm_name(s))]
             if no_loc:
-                issues.append(f"表里「发货库位」没写 {', '.join(no_loc)} 的库位")
+                issues.append(f"表里「发货库位」没写 {', '.join(no_loc)} 的库位"
+                              + ("（产品图册里也没有）" if catalog_locs else "（传了产品图册就能自动补）"))
             for row in hit_rows:
                 crosses.append((row["page"], row))
             items = [(ln, GREEN) for ln in ship_lines(rec)]
@@ -414,5 +435,5 @@ def run(pdf_bytes: bytes, table: pd.DataFrame):
     doc.save(buf)
     doc.close()
     info = dict(n_pages=n_pages, n_orders=len(orders), no_oid=no_oid, stamped_pages=sorted(stamps),
-                no_buyer=[o["oid"] for o in orders.values() if not o["buyer"]])
+                no_buyer=[o["oid"] for o in orders.values() if not o["buyer"]], n_from_catalog=n_from_catalog)
     return buf.getvalue(), pd.DataFrame(res), info

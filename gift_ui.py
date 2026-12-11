@@ -69,6 +69,18 @@ def plan(pdf_bytes, files, camp, nvr):
                   "再贴一次会叠两层。", level="bad", fix="换成没贴过的原始 slip 再跑。")
         return None
 
+    # 12-11：订单表和这批 slip 一单都对不上 → 多半传的是旧的订单表（比如上周给「链接排序」传的那份）。
+    #   以前会给每一页都贴「订单表里没这单，请核对」，几十张 slip 全是橙签；现在整批不贴，只在汇报栏说一次。
+    hit = [oid for oid in slip if oid in orders]
+    if slip and not hit and len(slip) >= 3:
+        times = [o.created for o in orders.values() if o.created]
+        span = f"这份订单表的下单时间是 {min(times):%m/%d}–{max(times):%m/%d}。" if times else ""
+        nvr.check(f"满额赠品：订单表里一单都对不上这批 slip（{len(slip)} 单）→ 这次没贴笔的标签",
+                  span + "多半是旧的订单表（比如之前给「链接排序」传的那份），或者不是同一家店的。", level="bad",
+                  fix="活动期内：从 TikTok 后台重新导出盖住这批 slip 下单日期的订单表，在上面「TikTok 订单导出表」换成新的再跑。"
+                      "不在活动期：不用管。")
+        return None
+
     dec = G.decide(slip, orders, camp)
     res = G.result_rows(slip, orders, dec)
     show = ["slip页码", "买家 Handle", "Order ID", "下单时间（洛杉矶）", "实付（含税不含运费）", "原因", "同包裹的其它订单"]

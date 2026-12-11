@@ -494,6 +494,21 @@ def _rows(prefix):
     return rep[rep["状态"].str.startswith(prefix)][show_cols].reset_index(drop=True) if len(rep) else _empty
 
 
+# 12-11：达人单 slip 和顾客 slip 长得一样，在首页一起拖进来时会被当成顾客 slip。
+#   这批 slip 的 Buyer ID 大半是今天达人换货表里的达人、又一条 B4 都没对上 → 多半传错了，先拦下来。
+try:
+    _ex = C.tables_today().get("达人换货统计表")
+    _hcol = next((c for c in _ex["df"].columns if "handle" in str(c).lower()), None) if _ex else None
+    _kol = {norm_handle(h) for h in _ex["df"][_hcol] if str(h).strip()} if _hcol else set()
+except Exception:  # noqa: BLE001
+    _kol = set()
+_buyers = [norm_handle(o["buyer"]) for o in orders.values() if o.get("buyer")]
+_kol_hit = sum(1 for b in _buyers if b in _kol)
+if _kol and not n_ok and _kol_hit >= max(2, len(_buyers) // 2):
+    nvr.stop(f"这份 slip 看起来是「达人单」slip：{_kol_hit} / {len(_buyers)} 单的 Buyer ID 是达人换货表里的达人",
+             "B4 一条都没对上。达人单 slip 应该在「达人换货标注」页用。",
+             fix="上面「TikTok Packing Slip PDF」换成顾客订单的 slip 再跑；这份拿去「达人换货标注」页。")
+
 if n_sci_oid:
     nvr.stop(f"B4 表里 {n_sci_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
              "这份 CSV 被 Excel 打开保存过，订单号末尾已经丢了，这些行的 Order ID 永远对不上 → 不会喷黄。",
@@ -601,13 +616,14 @@ st.subheader(f"程序已标注（喷黄）：{n_ok} 条")
 st.dataframe(_rows("✅"), hide_index=True, width="stretch")
 
 # ── Page Previews ────────────────────────────────────────────────────────────
+# 12-11：以前每一页都画成 2.5 倍大图（折叠里也照画），单多时整页很卡。
+# 现在默认只画「需核对」的页；其余的页用下拉框挑一页看，看哪页才画哪页。
 if page_items:
     st.markdown("---")
-    st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
-    doc2 = fitz.open(stream=output.getvalue(), filetype="pdf")
-    for page_idx in sorted(page_items):
+    _pdf_out = output.getvalue()
+
+    def _tags(page_idx):
         items = page_items[page_idx]
-        has_warn = any(c == ORANGE for _, c in items)
         tags = []
         if any(c == PEN_BLUE for _, c in items):
             tags.append("🖊 满额送笔")
@@ -615,16 +631,30 @@ if page_items:
             tags.append("🎁 已喷黄")
         if any(c == DEEP_ORANGE for _, c in items):
             tags.append("🎄 Bundle 赠品")
-        if has_warn:
+        if any(c == ORANGE for _, c in items):
             tags.append("⚠️ 需核对")
         if page_idx in qty_pages:
             tags.append("🔴 数量>1")
         oid = next((o["oid"] for o in orders.values() if page_idx in o["pages"]), "")
-        with st.expander(f"第 {page_idx + 1} 页　Order {oid}　{'　'.join(tags)}",
-                         expanded=has_warn):
-            for text, color in items:
-                (st.warning if color == ORANGE else st.markdown)(
-                    text if color == ORANGE else f"🎁 {text}")
-            pix = doc2[page_idx].get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
-            st.image(pix.tobytes("png"), width="stretch")
-    doc2.close()
+        return f"第 {page_idx + 1} 页　Order {oid}　{'　'.join(tags)}"
+
+    def _show_page(page_idx):
+        for text, color in page_items[page_idx]:
+            (st.warning if color == ORANGE else st.markdown)(text if color == ORANGE else f"🎁 {text}")
+        st.image(C.pdf_page_png(_pdf_out, page_idx), width="stretch")
+
+    warn_pages = [i for i in sorted(page_items) if any(c == ORANGE for _, c in page_items[i])]
+    rest_pages = [i for i in sorted(page_items) if i not in warn_pages]
+    st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
+    if warn_pages:
+        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。")
+        for page_idx in warn_pages:
+            with st.expander(_tags(page_idx), expanded=True):
+                _show_page(page_idx)
+    else:
+        C.hint("没有需核对的页。想抽查哪页，在下面挑。")
+    if rest_pages:
+        _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页，选哪页才画哪页）", [None] + rest_pages, key="b4_prev_pick",
+                             format_func=lambda i: "— 选一页 —" if i is None else _tags(i))
+        if _pick is not None:
+            _show_page(_pick)

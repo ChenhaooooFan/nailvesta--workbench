@@ -205,13 +205,14 @@ try:
 except Exception:  # noqa: BLE001
     _BR = None
 _n_tkl = sum(1 for e in chosen if e["kind"] == "TikTok List")
+# 12-11：这两条只是告知（Bundle 已经自动并进去了 / 今天没有 Bundle），以前用红色「一定要改」/ 黄色「先确认」，
+#   几乎天天亮、还算进首页的「要核对」数，把真正的问题淹掉了。改成「不用管」里的普通信息；认不出的 Bundle 照旧红色。
 if _bo:
-    nvr.check(f"本次识别到 {sum(o['件数'] for o in _bo)} 个 Bundle 订单：一键复制的这一列已含 Bundle 的扣减",
-              "Bundle 在「Bundle 库存扣减」页单独算（4 款指甲 + 固定赠品各扣 1），已经自动并进这一列，② ③ 用的也是这一份。", level="bad",
-              fix="明细（每个 SKU 扣了多少）去「Bundle 库存扣减」页看。随机赠品不扣，登记「其它出库」。")
+    nvr.done(f"Bundle：{sum(o['件数'] for o in _bo)} 个，已含在一键复制的这一列里",
+             "4 款指甲 + 固定赠品各扣 1，② ③ 用的也是这一份。明细去「Bundle 库存扣减」页看；随机赠品不扣，登记「其它出库」。")
 elif not _bu:
-    nvr.check("本次没有识别到 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic）。一键复制的这一列不含 Bundle 扣减。",
-              level="warn", fix="如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
+    nvr.info("今天的 TikTok List 里没有 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic）。"
+             "如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
 if _bu:
     nvr.check(f"{len(_bu)} 行看起来是 Bundle，但认不出卖家 SKU → Bundle 没扣", "请去「Bundle 库存扣减」页看明细。", level="bad",
               detail=pd.DataFrame(_bu), fix="确认 TikTok 上的卖家 SKU 写法，或告诉管程序的人。")
