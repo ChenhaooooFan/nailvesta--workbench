@@ -152,19 +152,19 @@ def rule_backend(tk_files: List[Tuple[str, bytes]], slip_files: List[Tuple[str, 
     return res
 
 
-XMAS_BOX_NAME = "圣诞礼盒订单（全买 Christmas bundle）"
+XMAS_BOX_NAME = "圣诞礼盒订单（买了 Christmas bundle）"
 
 
 def rule_xmas_box(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok_picking) -> R.SourceResult:
-    """TikTok List 里「整单只买 Christmas bundle」的订单：每单扣 1 个圣诞礼盒 + 1 支美甲精华笔。
-    订单要看全部 List 才知道有没有混别的商品，所以这里一次读完所有勾上的 List。同一个订单号只算一次。"""
+    """TikTok List 里买了 Christmas bundle 任意 SKU 的订单：每单扣 1 个圣诞礼盒 + 1 支美甲精华笔（不管这单还买了什么）。
+    同一个订单号只算一次（买几个 bundle、在几份 List 里出现都只扣 1 套）。"""
     import bundle_rules as BR
     res = R.SourceResult(XMAS_BOX_NAME)
     rows = []
     for fname, raw in tk_files:
         for row in parse_tk(raw)["rows"]:
             rows.append({**row, "_f": fname})
-    ok, mixed, no_oid = BR.xmas_box_orders(rows)
+    ok, no_oid = BR.xmas_box_orders(rows)
     where = {}
     for row in rows:
         for oid in row["订单号"]:
@@ -172,13 +172,10 @@ def rule_xmas_box(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok_picki
     for oid in sorted(ok):
         base = {"来源": res.name, "表第几行": where.get(oid, ""), "订单/记录": oid, "款式": "、".join(ok[oid])}
         for key in ("xmas_box", "oil_pen"):
-            res.moves.append({**base, "商品": BC.BY_KEY[key]["name"], "key": key, "数量": -1, "说明": "整单只买 Christmas bundle"})
-    for oid, other in sorted(mixed.items()):
-        res.infos.append({"来源": res.name, "表第几行": where.get(oid, ""), "订单/记录": oid, "款式": "、".join(other),
-                          "说明": "订单里有 Christmas bundle，但还买了别的商品 → 不用圣诞礼盒装，不扣礼盒和精华笔"})
+            res.moves.append({**base, "商品": BC.BY_KEY[key]["name"], "key": key, "数量": -1, "说明": "订单里有 Christmas bundle"})
     for row in no_oid:
         res.problems.append({"来源": res.name, "表第几行": f"{row['_f']} 第{row['页码']}页", "订单/记录": "", "款式": row["Seller SKU"],
-                             "数量": row["数量"], "问题": "Xmas bundle 行读不到订单号 → 判断不了是不是整单只买 Christmas bundle，没扣礼盒和精华笔"})
+                             "数量": row["数量"], "问题": "Xmas bundle 行读不到订单号 → 不知道是哪一单，没扣礼盒和精华笔"})
     res.picked_rows = len(ok)
     return res
 
