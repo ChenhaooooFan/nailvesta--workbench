@@ -280,6 +280,20 @@ with REPORT_SLOT:
             with st.expander(f"查看这一列（{len(inv_out)} 行，复制不了时用右上角图标手动复制）"):
                 st.code(_col_text, language="text", height=280)
             st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        # 12-14 每日扣减来源明细（只整理上面已经算好的明细，不改任何结果）
+        try:
+            import deduct_detail as _DD
+            _bmv = _bm if _n_bundle else []
+            _exp = dict(zip(inv_out["SKU编码"], inv_out["扣减"].astype(int)))
+            for _m in _bmv:
+                _s = str(_m.get("库存SKU", "")).strip().upper()
+                if _s in _exp:
+                    _exp[_s] += int(_m.get("数量", 0))
+            _dd_rows, _dd_prob = _DD.a_chain_rows(T, inv.df, moves.to_dict("records"), _exp,
+                                                  [_m for _m in _bmv if str(_m.get("库存SKU", "")).strip().upper() in _exp])
+            _DD.render(T, "A", _dd_rows, _dd_prob, key="inv")
+        except Exception as _ex:  # noqa: BLE001
+            st.warning(f"扣减来源明细没生成出来（库存结果不受影响）：{type(_ex).__name__}: {_ex}")
     nvr.render()
 
 # ───────────────────────── 6. 页面 ─────────────────────────

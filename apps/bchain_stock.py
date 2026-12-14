@@ -323,6 +323,13 @@ with REPORT_SLOT:
             with st.expander("复制不了时，从这里手动复制这一列"):
                 st.code(col_text, language="text")
             st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        # 12-14 每日扣减来源明细（只整理上面已经算好的明细，不改任何结果）
+        try:
+            import deduct_detail as _DD
+            _dd_rows, _dd_prob = _DD.b_chain_rows(T, out, inv.sku_col, inv.name_col, moves.to_dict("records"), BC.BY_KEY)
+            _DD.render(T, "B", _dd_rows, _dd_prob, key="bc")
+        except Exception as _ex:  # noqa: BLE001
+            st.warning(f"扣减来源明细没生成出来（库存结果不受影响）：{type(_ex).__name__}: {_ex}")
     nvr.render()
 
 # ───────────────────────── 6. 明细 ─────────────────────────
