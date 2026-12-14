@@ -332,7 +332,7 @@ with pd.ExcelWriter(out, engine="openpyxl") as w:
         ck.to_excel(w, index=False, sheet_name="需要核对")
     pd.DataFrame(overview).to_excel(w, index=False, sheet_name="各来源取数")
     if _dd is not None:
-        _dd.to_excel(w, index=False, sheet_name="每日减少明细")
+        _dd.rename(columns=DD.SHORT).to_excel(w, index=False, sheet_name=f"每日减少明细_{T:%m%d}")
 _dl = dict(file_name=f"库存核算_{T:%m%d}.xlsx", on_click="ignore",
            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 if not nvr.blocked:

@@ -36,21 +36,26 @@ def test_build_rows_and_totals():
     moves += DD.bundle_moves_as_detail([{"库存SKU": "nof001-m", "数量": 2, "来源": "CBT.pdf 第2页"}])
     df, unknown = DD.build(items, moves, "SKU")
     assert not unknown
-    assert len(df) == 2 * len(DD.ROWS)
-    assert list(df["来源"][:len(DD.ROWS)]) == DD.ROWS
-    g = {(r.SKU, r.来源): r.件数 for r in df.itertuples()}
-    assert g[("NOF001-S", DD.ORDER)] == 2 and g[("NOF001-S", DD.KOL)] == 1 and g[("NOF001-S", DD.RESHIP)] == 1
-    assert g[("NOF001-S", DD.GIFT)] == 1 and g[("NOF001-S", DD.WATER)] == 1 and g[("NOF001-S", DD.EXCHANGE)] == 1
-    assert g[("NOF001-S", DD.OTHER)] == 3 and g[("NOF001-S", DD.TOTAL)] == 10
-    assert g[("NOF001-M", DD.ORDER)] == 3 and g[("NOF001-M", DD.DEEP)] == 2 and g[("NOF001-M", DD.UNSHIPPED)] == 1
-    assert g[("NOF001-M", DD.TOTAL)] == 6
+    assert list(df["SKU"]) == ["NOF001-S", "NOF001-M"] and list(df.columns[2:]) == DD.ROWS
+    g = df.set_index("SKU")
+    assert g.at["NOF001-S", DD.ORDER] == 2 and g.at["NOF001-S", DD.KOL] == 1 and g.at["NOF001-S", DD.RESHIP] == 1
+    assert g.at["NOF001-S", DD.GIFT] == 1 and g.at["NOF001-S", DD.WATER] == 1 and g.at["NOF001-S", DD.EXCHANGE] == 1
+    assert g.at["NOF001-S", DD.OTHER] == 3 and g.at["NOF001-S", DD.TOTAL] == 10
+    assert g.at["NOF001-M", DD.ORDER] == 3 and g.at["NOF001-M", DD.DEEP] == 2 and g.at["NOF001-M", DD.UNSHIPPED] == 1
+    assert g.at["NOF001-M", DD.TOTAL] == 6
     # 手动改文件归类
     df2, _ = DD.build(items, moves, "SKU", {"CBT.pdf": DD.KOL})
-    g2 = {(r.SKU, r.来源): r.件数 for r in df2.itertuples()}
-    assert g2[("NOF001-S", DD.KOL)] == 3 and g2[("NOF001-M", DD.KOL)] == 2
-    # 复制的列：一行一个数，行数 = 表的行数
-    assert len(DD.column_text(df).split("\n")) == len(df)
-    assert DD.header_text(df).split("\n")[0] == "NOF001-S\tCandy\t" + DD.ORDER
+    g2 = df2.set_index("SKU")
+    assert g2.at["NOF001-S", DD.KOL] == 3 and g2.at["NOF001-M", DD.KOL] == 2
+    # 要粘的那一块：两行表头 + 一行一个 SKU，每行 10 格，0 留空
+    lines = DD.block_text(df, "12/14").split("\n")
+    assert len(lines) == 2 + len(df)
+    assert lines[0].split("\t") == ["12/14"] + [""] * (len(DD.ROWS) - 1)
+    assert lines[1].split("\t")[0] == "出单" and lines[1].split("\t")[-1] == "合计减少"
+    assert lines[2].split("\t") == ["2", "1", "1", "1", "1", "", "1", "3", "", "10"]
+    assert all(len(l.split("\t")) == len(DD.ROWS) for l in lines)
+    assert len(DD.block_text(df, with_header=False).split("\n")) == len(df)
+    assert DD.names_text(df).split("\n")[:3] == ["SKU\t款名", "\t", "NOF001-S\tCandy"]
 
 
 def test_bchain_sources():
@@ -59,13 +64,13 @@ def test_bchain_sources():
              {"来源": "CHRISTMAS GIFT BOX 链接（卸甲笔 + 圣诞礼盒）", "表第几行": "达人 list.pdf 第1页", "key": "remover_pen", "数量": -1},
              {"来源": "后台订单（TK List + 独立站 Slip）", "表第几行": "x.pdf 第1页", "key": "remover_pen", "数量": -10}]
     df, unknown = DD.build(items, moves, "key")
-    g = dict(zip(df["来源"], df["件数"]))
+    g = df.iloc[0]
     assert g[DD.GIFT] == 2 and g[DD.KOL] == 1 and g[DD.ORDER] == 10 and g[DD.TOTAL] == 13
 
 
 def test_unknown_source_still_in_total():
     df, unknown = DD.build([("A-S", "A-S", "")], [{"来源": "新的来源", "SKU": "A-S", "数量": -1}], "SKU")
-    assert len(unknown) == 1 and dict(zip(df["来源"], df["件数"]))[DD.TOTAL] == 1
+    assert len(unknown) == 1 and df.iloc[0][DD.TOTAL] == 1
 
 
 def test_layout_diff():
