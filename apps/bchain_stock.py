@@ -163,7 +163,7 @@ else:
               fix="把当天的 TikTok List 和独立站 Slip 拖进来（和 ① 用同一批）。")
 
 # ───────────────────────── 4a. 圣诞礼盒装 ─────────────────────────
-# 整单只买 Christmas bundle（Xmas A–D）的订单：用圣诞礼盒装 + 放 1 支美甲精华笔 → 每单扣 1 个礼盒 + 1 支精华笔
+# 买了 Christmas bundle（Xmas A–D）任意 SKU 的订单：用圣诞礼盒装 + 放 1 支美甲精华笔 → 每单扣 1 个礼盒 + 1 支精华笔
 if tk:
     try:
         xres = B.rule_xmas_box(tk, parse_tk=_parse_tk)
@@ -171,7 +171,7 @@ if tk:
         overview.append(B.overview_row(xres, f"{len(tk)} 份 List"))
         if xres.picked_rows:
             nvr.done(f"圣诞礼盒装：{xres.picked_rows} 单，扣 {xres.picked_rows} 个圣诞礼盒 + {xres.picked_rows} 支美甲精华笔",
-                     "整单只买 Christmas bundle 的订单，每单各扣 1（B4 赠品标注页同一规则标在 slip 上）。")
+                     "买了 Christmas bundle 的订单（不管还买了什么），每单各扣 1（B4 赠品标注页同一规则标在 slip 上）。")
     except Exception as ex:  # noqa: BLE001
         nvr.stop("圣诞礼盒装订单读不出来", f"{type(ex).__name__}: {ex}", fix="把这句话截图发给管程序的人。")
 

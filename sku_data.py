@@ -128,11 +128,12 @@ SKU_NAMES = {
     'NVF014': 'Feline Fine', 'NWX006': 'Jungle Jam', 'NWF023': 'Feline Fine',
     'NPX028': 'Bambi Toffee', 'NPF027': 'Glossy Cheetah', 'NVJ011': 'Merlot Blossom',
     'NOF075': 'Burgundy Treasure', 'NOF076': 'Savage Tigress', 'NVJ012': 'Tortie Luxe',
+    'NOF070': 'Macchiato Muse', 'NOF069': 'Hazel Fawn',
 }
 
 # ---- 近期新款（明细表里标粉色） ----
 NEW_SKUS = {
-    'NOF075', 'NOF076', 'NVJ012',
+    'NOF069', 'NOF070', 'NOF075', 'NOF076', 'NVJ012',
 }
 
 # ---- 无尺寸特殊款（独立成行、灰色背景、不参与库位拣货） ----

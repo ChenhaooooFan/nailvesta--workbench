@@ -361,18 +361,11 @@ def auto_sync(C):
 
 
 # ───────────────────────── 12-11：圣诞礼盒装（Christmas bundle 专用）─────────────────────────
-# 规则：一个订单里买的【全部】商品都是 Christmas bundle 链接的 SKU（Xmas A-S … Xmas D-L，任意组合、任意件数）→
+# 规则（Ava 12-11）：订单里只要买了 Christmas bundle 链接的任意一个 SKU（Xmas A-S … Xmas D-L）→
 #   · 发货：slip 上标「用圣诞礼盒装」「放 1 支美甲精华笔」
 #   · 减库存：每个这样的订单（不是每个 bundle）扣 1 个圣诞礼盒 + 1 支美甲精华笔（B 链库存表里的两行）
-# 订单里只要混了别的商品（普通款、Cute / Classic bundle、配件……）就不算。
-# 12-11 Sisley：NF001（Buy N Get 1 FREE GIVEAWAY）是 TikTok 自动弹窗加进来的赠品链接，不是顾客买的 → 不算混买。
+# 同一单里还买了别的商品也照样算，不看别的商品。
 XMAS_LINK = "CHRISTMAS BUNDLE"
-_AUTO_GIFT = re.compile(r"^NF001(-[SML])?$")
-
-
-def is_auto_gift(seller_sku) -> bool:
-    """TikTok 自动加的免费赠品行（NF001），判断「整单只买 Christmas bundle」时不看它。"""
-    return bool(_AUTO_GIFT.match(_norm(seller_sku)))
 XMAS_BOX_LINES = ["用圣诞礼盒装", "放 1 支美甲精华笔"]
 
 
@@ -381,50 +374,19 @@ def is_xmas(seller_sku) -> bool:
     return bool(info and info["link"] == XMAS_LINK)
 
 
-def xmas_box_orders(rows: List[dict]) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], List[dict]]:
-    """TikTok List 的行 → (符合圣诞礼盒装的订单 {订单号: [卖家SKU…]}, 含 Xmas 但混了别的商品的订单 {订单号: [别的SKU…]},
-    读不到订单号的 Xmas 行)。订单要看全部 List 才知道它买了什么，所以一次传进全部勾上的 List 的行。"""
-    seen: Dict[str, set] = {}
-    xmas_seen: Dict[str, set] = {}
+def xmas_box_orders(rows: List[dict]) -> Tuple[Dict[str, List[str]], List[dict]]:
+    """TikTok List 的行 → (要用圣诞礼盒装的订单 {订单号: [这单里的 Xmas 卖家SKU…]}, 读不到订单号的 Xmas 行)。
+    同一个订单号出现在几行 / 几份 List 里只算一单。"""
+    ok: Dict[str, set] = {}
     no_oid: List[dict] = []
     for row in rows:
         seller = row["Seller SKU"]
+        if not is_xmas(seller):
+            continue
         oids = list(row["订单号"])
         if not oids:
-            if is_xmas(seller):
-                no_oid.append(row)
+            no_oid.append(row)
             continue
         for oid in oids:
-            seen.setdefault(oid, set()).add(_norm(seller))
-            if is_xmas(seller):
-                xmas_seen.setdefault(oid, set()).add(lookup(seller)["seller_sku"])
-    ok, mixed = {}, {}
-    for oid, skus in seen.items():
-        if oid not in xmas_seen:
-            continue
-        other = sorted(s for s in skus if not is_xmas(s) and not is_auto_gift(s))
-        if other:
-            mixed[oid] = other
-        else:
-            ok[oid] = sorted(xmas_seen[oid])
-    return ok, mixed, no_oid
-
-
-def slip_is_xmas_only(pl_pages) -> str:
-    """一个订单的 slip 页们 → "yes"（买的全是 Christmas bundle）/ "no"（没有 Xmas，或混了别的商品）/
-    "unsure"（版面读不了、或有商品行的卖家 SKU 读不到，不能确定——要人工看）。"""
-    xmas = 0
-    for pg in pl_pages:
-        items = read_items(pg)
-        if items is None:
-            return "unsure" if scan_page(pg) else "no"
-        for it in items:
-            if not it["cell"].strip():
-                return "unsure"
-            if is_xmas(it["cell"]):
-                xmas += 1
-            elif is_auto_gift(it["cell"]):
-                continue                    # NF001 自动赠品，不算混买
-            else:
-                return "no"
-    return "yes" if xmas else "no"
+            ok.setdefault(oid, set()).add(lookup(seller)["seller_sku"])
+    return {oid: sorted(v) for oid, v in ok.items()}, no_oid

@@ -75,8 +75,13 @@ def plan(pdf_bytes, files, camp, nvr):
     if slip and not hit and len(slip) >= 3:
         times = [o.created for o in orders.values() if o.created]
         span = f"这份订单表的下单时间是 {min(times):%m/%d}–{max(times):%m/%d}。" if times else ""
+        # 12-11：逐单列出来（slip 第几页、Order ID、买家、slip 上的下单时间），点开这一条就能看到是哪些单对不上
+        miss = pd.DataFrame([{"slip页码": "、".join(str(p + 1) for p in so.pages), "Order ID": oid, "买家 Handle": so.buyer,
+                              "slip 上的下单时间": f"{so.created:%Y-%m-%d %H:%M}" if so.created else "（slip 上没印）"}
+                             for oid, so in slip.items()])
         nvr.check(f"满额赠品：订单表里一单都对不上这批 slip（{len(slip)} 单）→ 这次没贴笔的标签",
-                  span + "多半是旧的订单表（比如之前给「链接排序」传的那份），或者不是同一家店的。", level="bad",
+                  span + "多半是旧的订单表（比如之前给「链接排序」传的那份），或者不是同一家店的。"
+                  "点开看是哪几单；拿其中一个 Order ID 去订单表里搜一下就能确认。", level="bad", detail=miss,
                   fix="活动期内：从 TikTok 后台重新导出盖住这批 slip 下单日期的订单表，在上面「TikTok 订单导出表」换成新的再跑。"
                       "不在活动期：不用管。")
         return None
