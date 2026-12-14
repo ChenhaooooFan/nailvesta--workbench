@@ -147,7 +147,7 @@ def header_text(df: pd.DataFrame) -> str:
 
 
 def layout_diff(prev_keys: List[str], keys: List[str]):
-    """和上次的行顺序比：返回 (加在最后的新 key, 插在中间的新 key [(key, 前一个 key)], 不见了的 key)。"""
+    """和上次的行顺序比：返回 (加在最后的新 key, 插在中间的新 key [(key, 前一个 key)], 不见了的 key, 换了位置的老 key)。"""
     prev = list(prev_keys or [])
     pset, cset = set(prev), set(keys)
     gone = [k for k in prev if k not in cset]
@@ -163,7 +163,11 @@ def layout_diff(prev_keys: List[str], keys: List[str]):
         else:
             before = next((keys[j] for j in range(i - 1, -1, -1) if keys[j] in pset), "")
             middle.append((k, before))
-    return tail, middle, gone
+    # 老 key 之间的先后顺序变了（库存表里挪了行）→ 列出来，粘之前要先在 Lark 表里挪成一样
+    cur_old = [k for k in keys if k in pset]
+    prev_kept = [k for k in prev if k in cset]
+    moved = [k for k, k0 in zip(cur_old, prev_kept) if k != k0]
+    return tail, middle, gone, moved
 
 
 # ───────────────────────── 页面上的那一块（① 页 / B 链页共用）─────────────────────────
@@ -175,7 +179,7 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
            "日期跟上面的核算一样（深达水单、达人换货是前一天）。" + note)
 
     file_class = {}
-    tk_like = list(files)
+    tk_like = list({e["name"]: e for e in sorted(files, key=lambda e: e["at"])}.values())   # 明细里只认文件名，同名的只给一个选择框
     if tk_like:
         st.markdown("<div class='nv-flabel'>每份 List / Slip 算哪一类（按文件名自动认，认错了在这里改）</div>",
                     unsafe_allow_html=True)
@@ -196,10 +200,10 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
 
     # 行的顺序和上次比：有新款就提醒先在 Lark 表里加行
     keys = [k for k, _, _ in items]
-    tail, middle, gone = [], [], []
+    tail, middle, gone, moved = [], [], [], []
     prev = _prev_layout(C, key)
     if prev is not None:
-        tail, middle, gone = layout_diff(prev, keys)
+        tail, middle, gone, moved = layout_diff(prev, keys)
     if T == la_today:
         try:
             if (C.metrics("每日减少明细").get(f"layout_{key}") or {}).get("keys") != keys:   # 变了才存，免得每次刷新都写一条
@@ -211,7 +215,7 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
                   f"{n_items} 个 {'SKU' if key_field == 'SKU' else '商品'} × 每个 {len(ROWS)} 行（{'、'.join(ROWS)}）。"
                   f"今天一共减少 <b>{tot:,}</b> {unit}。<br>第一次用：先点「复制前三列」粘到 A1，搭好 SKU / 款名 / 来源。"
                   "行的顺序和库存表一样。")
-    if tail or middle or gone:
+    if tail or middle or gone or moved:
         msg = []
         if tail:
             msg.append(f"库存表比上次多了 {len(tail)} 个：{'、'.join(tail[:20])}{'…' if len(tail) > 20 else ''}。"
@@ -221,6 +225,9 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
                        + "；".join(f"{k}（插在 {b or '最前面'} 后面）" for k, b in middle[:20]))
         if gone:
             msg.append(f"这几个上次有、今天库存表里没有了（Lark 表也要删掉这几组行）：{'、'.join(gone[:20])}")
+        if moved:
+            msg.append(f"库存表里这几个的先后顺序和上次不一样了（Lark 表要挪成一样，不然整列会错位）：{'、'.join(moved[:20])}"
+                       f"{'…' if len(moved) > 20 else ''}。最省事：在 Lark 表重新粘一次「前三列」，旧的日期列按 SKU 对一下。")
         st.error("\n\n".join(msg))
 
     b1, b2, b3 = st.columns(3, vertical_alignment="center")

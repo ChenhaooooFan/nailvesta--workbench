@@ -69,6 +69,8 @@ def test_unknown_source_still_in_total():
 
 
 def test_layout_diff():
-    assert DD.layout_diff(["a", "b"], ["a", "b", "c"]) == (["c"], [], [])
-    assert DD.layout_diff(["a", "b"], ["a", "x", "b"]) == ([], [("x", "a")], [])
-    assert DD.layout_diff(["a", "b"], ["a"]) == ([], [], ["b"])
+    assert DD.layout_diff(["a", "b"], ["a", "b", "c"]) == (["c"], [], [], [])
+    assert DD.layout_diff(["a", "b"], ["a", "x", "b"]) == ([], [("x", "a")], [], [])
+    assert DD.layout_diff(["a", "b"], ["a"]) == ([], [], ["b"], [])
+    assert DD.layout_diff(["a", "b", "c"], ["b", "a", "c"])[3] == ["b", "a"]
+    assert DD.layout_diff(["a", "b", "c"], ["a", "c"])[3] == []
