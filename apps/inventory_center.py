@@ -309,6 +309,17 @@ if len(moves):
     with st.expander(f"每一件是怎么算的（{len(moves)} 条明细）"):
         st.dataframe(moves, hide_index=True, width="stretch")
 
+# 12-14 每日减少明细（给供应链）：只把上面算好的明细按 SKU × 来源 汇总，不改任何计算
+_dd = None
+try:
+    import daily_detail as DD
+    _dd = DD.render(st, C, title="美甲", items=DD.nail_items(inv),
+                    moves=[m for r in results for m in r.moves] + DD.bundle_moves_as_detail(_bm),
+                    key_field="SKU", files=chosen, T=T, la_today=la_today, key="nail",
+                    note="B 链商品在「B 链库存扣减」页，接在同一张 Lark 表的美甲下面。")
+except Exception as _ex:  # noqa: BLE001
+    st.error(f"每日减少明细出错了（不影响上面的核算结果）：{type(_ex).__name__}: {_ex}")
+
 out = BytesIO()
 with pd.ExcelWriter(out, engine="openpyxl") as w:
     view.to_excel(w, index=False, sheet_name="核算后库存")
@@ -320,6 +331,8 @@ with pd.ExcelWriter(out, engine="openpyxl") as w:
     if len(ck):
         ck.to_excel(w, index=False, sheet_name="需要核对")
     pd.DataFrame(overview).to_excel(w, index=False, sheet_name="各来源取数")
+    if _dd is not None:
+        _dd.to_excel(w, index=False, sheet_name="每日减少明细")
 _dl = dict(file_name=f"库存核算_{T:%m%d}.xlsx", on_click="ignore",
            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 if not nvr.blocked:

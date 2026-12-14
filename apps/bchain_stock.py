@@ -339,3 +339,12 @@ if len(moves):
     st.dataframe(moves[_mc], hide_index=True, width="stretch", height=min(420, 36 * (len(moves) + 1) + 4))
 else:
     st.caption("今天这些文件里没有找到任何 B 链商品的出入库。")
+
+# 12-14 每日减少明细（给供应链）：只把上面算好的明细按 商品 × 来源 汇总，不改任何计算
+try:
+    import daily_detail as DD
+    DD.render(st, C, title="B 链", items=DD.bchain_items(inv), moves=[m for r in results for m in r.moves],
+              key_field="key", files=chosen, T=T, la_today=la_today, key="bchain", unit="个",
+              note="工具包按「个」算（后台订单 1 件 = 10 个）。这一列接在 Lark 表美甲那部分的下面粘。")
+except Exception as _ex:  # noqa: BLE001
+    st.error(f"每日减少明细出错了（不影响上面的核算结果）：{type(_ex).__name__}: {_ex}")
