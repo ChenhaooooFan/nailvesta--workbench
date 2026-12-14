@@ -4,10 +4,10 @@ NailVesta · 每日库存减少明细（给供应链看「每个 SKU 今天是�
 不重新算任何东西：直接拿 ① 库存扣减中心 / B 链库存扣减 已经算好的逐件明细（moves），
 只挑「减少」的那些（数量 < 0），按 SKU × 来源 汇总成一张长表，给 Lark 电子表格「一天一列」用。
 
-Lark 电子表格的样子（Sisley 12/13 看过预览定的）：
-    第 1 行日期、第 2 行来源；A 列 SKU、B 列款名；一个 SKU（美甲 S/M/L 分开）/ 一个 B 链商品 只占一行，
-    顺序 = 库存表（B 链库存表）的顺序，B 链接在美甲下面。每天新加一组列（ROWS 那 10 列，最后一列是合计减少），0 留空。
-    每天复制一整块（美甲那块带两行表头），粘到第一个空列的第 1 行；B 链那块不带表头，粘到同一列 B 链第一行。
+Lark 多维表格的样子（Sisley 12/13 定）：每天往表里**加一批行**，不是加一列。
+    字段：日期 | SKU | 款名 | 出单 | 达人寄样 | 重新发货 | 赠品 | 客人水单 | 深达水单 | 达人换货发出 | 其它出库 | 未发出改发 | 合计减少
+    美甲每个 SKU（S/M/L 分开）、B 链每个商品，每天各一行，没动的写 0。每一行自带日期和 SKU，不依赖行的位置，
+    所以库存表哪天删了款 / 上新了，都不用改 Lark 表；美甲和 B 链两块各复制各的，先后顺序无所谓。
 
 口径（Sisley 12/13 确认）：
     · 出单 = TK + 独立站 + Bundle 的客人单，全算一起
@@ -138,51 +138,15 @@ def bchain_items(inv) -> List[Tuple[str, str, str]]:
     return out
 
 
-def _cell(v) -> str:
-    return str(int(v)) if v else ""
-
-
-def block_text(df: pd.DataFrame, day_label: str = "", with_header: bool = True) -> str:
-    """每天要粘的那一整块（10 列，0 留空）。with_header：前面加两行表头（第 1 行日期、第 2 行来源）。
-    粘进 Lark / Excel 电子表格会自动分列分行。"""
+def block_text(df: pd.DataFrame, day: str, with_header: bool = False) -> str:
+    """今天要粘进 Lark 多维表格的行：日期 + SKU + 款名 + 10 列件数（0 也写 0），一行一个 SKU。
+    with_header：最前面多一行字段名（第一次建表用）。"""
     lines = []
     if with_header:
-        lines.append("\t".join([day_label] + [""] * (len(ROWS) - 1)))
-        lines.append("\t".join(SHORT.get(r, r) for r in ROWS))
+        lines.append("\t".join(["日期", "SKU", "款名"] + [SHORT.get(r, r) for r in ROWS]))
     for _, r in df.iterrows():
-        lines.append("\t".join(_cell(r[c]) for c in ROWS))
+        lines.append("\t".join([day, str(r["SKU"]), str(r["款名"]).replace("\t", " ")] + [str(int(r[c])) for c in ROWS]))
     return "\n".join(lines)
-
-
-def names_text(df: pd.DataFrame, with_header: bool = True) -> str:
-    """A、B 两列（SKU / 款名）：第一次建表，或上新款时加在最后。"""
-    lines = ["SKU\t款名", "\t"] if with_header else []
-    lines += [f"{str(r['SKU']).replace(chr(9), ' ')}\t{str(r['款名']).replace(chr(9), ' ')}" for _, r in df.iterrows()]
-    return "\n".join(lines)
-
-
-def layout_diff(prev_keys: List[str], keys: List[str]):
-    """和上次的行顺序比：返回 (加在最后的新 key, 插在中间的新 key [(key, 前一个 key)], 不见了的 key, 换了位置的老 key)。"""
-    prev = list(prev_keys or [])
-    pset, cset = set(prev), set(keys)
-    gone = [k for k in prev if k not in cset]
-    new = [k for k in keys if k not in pset]
-    # 旧的那些 key 在今天的顺序里排在哪：最后一个旧 key 之后出现的新 key 才算「加在最后」
-    last_old = max((i for i, k in enumerate(keys) if k in pset), default=-1)
-    tail, middle = [], []
-    for i, k in enumerate(keys):
-        if k in pset:
-            continue
-        if i > last_old:
-            tail.append(k)
-        else:
-            before = next((keys[j] for j in range(i - 1, -1, -1) if keys[j] in pset), "")
-            middle.append((k, before))
-    # 老 key 之间的先后顺序变了（库存表里挪了行）→ 列出来，粘之前要先在 Lark 表里挪成一样
-    cur_old = [k for k in keys if k in pset]
-    prev_kept = [k for k in prev if k in cset]
-    moved = [k for k, k0 in zip(cur_old, prev_kept) if k != k0]
-    return tail, middle, gone, moved
 
 
 # ───────────────────────── 页面上的那一块（① 页 / B 链页共用）─────────────────────────
@@ -207,63 +171,23 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
 
     df, unknown = build(items, moves, key_field, file_class)
     nail = key_field == "SKU"
-    day = f"{T:%m/%d}"
+    day = f"{T:%Y/%m/%d}"
     n_items = len(items)
     tot = int(df[TOTAL].sum())
 
     if unknown:
         st.warning(f"{len(unknown)} 条扣减认不出该放哪一列，只算进了「{TOTAL}」：请把这句话截图发给管程序的人。")
 
-    # 行的顺序和上次比：上新 / 下架 / 挪位置都要先在 Lark 表里改成一样
-    keys = [k for k, _, _ in items]
-    tail, middle, gone, moved = [], [], [], []
-    prev = _prev_layout(C, key)
-    if prev is not None:
-        tail, middle, gone, moved = layout_diff(prev, keys)
-    if T == la_today:
-        try:
-            if (C.metrics("每日减少明细").get(f"layout_{key}") or {}).get("keys") != keys:   # 变了才存，免得每次刷新都写一条
-                C.put_metric("每日减少明细", f"layout_{key}", {"keys": keys})
-        except Exception:  # noqa: BLE001
-            pass
-
-    what = "SKU" if nail else "商品"
-    C.action_card(f"粘到 Lark「每日减少明细」电子表格（{day}，{len(ROWS)} 列 × {n_items} 行）",
-                  (f"点「复制 {day} 这一块」，在表里<b>第一个空列的第 1 行</b>粘贴，日期和来源表头会一起带上。"
-                   if nail else
-                   f"点「复制 B 链这一块」，粘到美甲那块<b>同一列、B 链第一行</b>（美甲 {day} 那块的正下方）。")
-                  + f"一行一个{what}，顺序和{'库存表' if nail else ' B 链库存表'}一样；0 留空。"
-                  f"今天一共减少 <b>{tot:,}</b> {unit}。"
-                  + ("<br>第一次用：先点「复制 SKU 和款名」粘到 A1。" if nail else
-                     "<br>第一次用：先点「复制商品名」粘到美甲最后一行下面的 A 列。"))
-    if tail or middle or gone or moved:
-        disp = dict((k, s_) for k, s_, _ in items)
-        nm = lambda ks: "、".join(disp.get(k, k) for k in ks[:20]) + ("…" if len(ks) > 20 else "")  # noqa: E731
-        msg = []
-        if tail:
-            msg.append(f"上新：比上次多了 {len(tail)} 个（{nm(tail)}）。粘今天这一块之前，先点「复制新款的 SKU 和款名」，"
-                       "粘到 Lark 表最后一行下面。")
-        if middle:
-            msg.append("这几个新的插在库存表中间（Lark 表也要在同样位置插行，不然会错位）："
-                       + "；".join(f"{disp.get(k, k)}（插在 {disp.get(b_, b_) or '最前面'} 后面）" for k, b_ in middle[:20]))
-        if gone:
-            msg.append(f"下架：这几个上次有、今天库存表里没有了，Lark 表也要删掉这几行：{'、'.join(gone[:20])}")
-        if moved:
-            msg.append(f"库存表里这几个的先后顺序和上次不一样了，Lark 表要挪成一样，不然会错位：{'、'.join(moved[:20])}"
-                       f"{'…' if len(moved) > 20 else ''}")
-        st.error("\n\n".join(msg))
-
-    b1, b2, b3 = st.columns(3, vertical_alignment="center")
+    what = "SKU" if nail else "B 链商品"
+    C.action_card(f"粘到 Lark「每日减少明细」多维表格最下面（{day}，{n_items} 行）",
+                  f"点「复制 {day} 的 {n_items} 行」，粘到表格最下面。每行自带日期和 SKU，没动的写 0，"
+                  f"库存表删款 / 上新都不用改 Lark 表。{'美甲' if nail else 'B 链'}和{'B 链' if nail else '美甲'}两块各复制各的，先后无所谓。"
+                  f"今天一共减少 <b>{tot:,}</b> {unit}（{n_items} 个{what}）。")
+    b1, b2 = st.columns(2, vertical_alignment="center")
     with b1:
-        C.copy_button(block_text(df, day, with_header=nail), f"复制 {day} 这一块" if nail else "复制 B 链这一块",
-                      key=f"dd_col_{key}", primary=True)
+        C.copy_button(block_text(df, day), f"复制 {day} 的 {n_items} 行", key=f"dd_col_{key}", primary=True)
     with b2:
-        C.copy_button(names_text(df, with_header=nail), "复制 SKU 和款名（建表用）" if nail else "复制商品名（建表用）",
-                      key=f"dd_head_{key}")
-    with b3:
-        if tail:
-            C.copy_button(names_text(df[df["SKU"].isin(_display_of(items, tail))], with_header=False),
-                          "复制新款的 SKU 和款名", key=f"dd_new_{key}")
+        C.copy_button(block_text(df.iloc[0:0], day, with_header=True), "复制字段名（第一次建表用）", key=f"dd_head_{key}")
 
     C.kpis([(f"{int(df[r].sum()):,}", SHORT.get(r, r)) for r in ROWS if r != TOTAL])
     only = st.checkbox("只看今天有减少的", value=True, key=f"dd_only_{key}")
@@ -271,25 +195,7 @@ def render(st, C, *, title: str, items, moves, key_field: str, files: List[dict]
     st.dataframe(view[df[TOTAL] > 0] if only else view, hide_index=True, width="stretch",
                  height=min(420, 36 * (int((df[TOTAL] > 0).sum()) if only else len(df)) + 40))
     with st.expander("复制不了时，从这里手动复制"):
-        st.code(block_text(df, day, with_header=nail), language="text", height=280)
+        st.code(block_text(df, day), language="text", height=280)
     return df
 
 
-def _display_of(items, keys):
-    want = set(keys)
-    return [sku for k, sku, _ in items if k in want]
-
-
-def _prev_layout(C, key) -> Optional[List[str]]:
-    """最近一次（今天之前）存下的行顺序；没有返回 None。"""
-    try:
-        mets = C._store()["metrics"]
-    except Exception:  # noqa: BLE001
-        return None
-    for d in sorted(mets, reverse=True):
-        if d >= C.today():
-            continue
-        v = mets[d].get("每日减少明细", {}).get(f"layout_{key}")
-        if v and isinstance(v.get("keys"), list):
-            return v["keys"]
-    return None

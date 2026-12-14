@@ -47,15 +47,12 @@ def test_build_rows_and_totals():
     df2, _ = DD.build(items, moves, "SKU", {"CBT.pdf": DD.KOL})
     g2 = df2.set_index("SKU")
     assert g2.at["NOF001-S", DD.KOL] == 3 and g2.at["NOF001-M", DD.KOL] == 2
-    # 要粘的那一块：两行表头 + 一行一个 SKU，每行 10 格，0 留空
-    lines = DD.block_text(df, "12/14").split("\n")
-    assert len(lines) == 2 + len(df)
-    assert lines[0].split("\t") == ["12/14"] + [""] * (len(DD.ROWS) - 1)
-    assert lines[1].split("\t")[0] == "出单" and lines[1].split("\t")[-1] == "合计减少"
-    assert lines[2].split("\t") == ["2", "1", "1", "1", "1", "", "1", "3", "", "10"]
-    assert all(len(l.split("\t")) == len(DD.ROWS) for l in lines)
-    assert len(DD.block_text(df, with_header=False).split("\n")) == len(df)
-    assert DD.names_text(df).split("\n")[:3] == ["SKU\t款名", "\t", "NOF001-S\tCandy"]
+    # 要粘的行：日期 + SKU + 款名 + 10 列，0 也写 0，一行一个 SKU
+    lines = DD.block_text(df, "2026/12/14").split("\n")
+    assert len(lines) == len(df)
+    assert lines[0].split("\t") == ["2026/12/14", "NOF001-S", "Candy", "2", "1", "1", "1", "1", "0", "1", "3", "0", "10"]
+    assert all(len(l.split("\t")) == 3 + len(DD.ROWS) for l in lines)
+    assert DD.block_text(df.iloc[0:0], "x", with_header=True).split("\t")[:4] == ["日期", "SKU", "款名", "出单"]
 
 
 def test_bchain_sources():
@@ -71,11 +68,3 @@ def test_bchain_sources():
 def test_unknown_source_still_in_total():
     df, unknown = DD.build([("A-S", "A-S", "")], [{"来源": "新的来源", "SKU": "A-S", "数量": -1}], "SKU")
     assert len(unknown) == 1 and df.iloc[0][DD.TOTAL] == 1
-
-
-def test_layout_diff():
-    assert DD.layout_diff(["a", "b"], ["a", "b", "c"]) == (["c"], [], [], [])
-    assert DD.layout_diff(["a", "b"], ["a", "x", "b"]) == ([], [("x", "a")], [], [])
-    assert DD.layout_diff(["a", "b"], ["a"]) == ([], [], ["b"], [])
-    assert DD.layout_diff(["a", "b", "c"], ["b", "a", "c"])[3] == ["b", "a"]
-    assert DD.layout_diff(["a", "b", "c"], ["a", "c"])[3] == []
