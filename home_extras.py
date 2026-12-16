@@ -105,7 +105,7 @@ def low_stock():
     if col is None:
         st.caption("库存表里没找到库存数那一列。")
         return
-    thr = st.number_input("库存 ≤ 多少算偏低", min_value=0, max_value=200, value=3, step=1, key="low_thr")
+    thr = st.number_input("库存 ≤ 多少算偏低", min_value=0, max_value=200, value=5, step=1, key="low_thr")
     d = df.copy()
     d["_n"] = pd.to_numeric(d[col], errors="coerce")
     d["款式"] = d["产品名称"].replace("", pd.NA).ffill().fillna("") if "产品名称" in d.columns else ""
