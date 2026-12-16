@@ -11,6 +11,7 @@ import streamlit as st
 import nv_core as C
 import nv_lark
 import nv_report
+import home_extras
 
 import os
 
@@ -68,6 +69,8 @@ st.session_state["nv_pages"] = {p.title: p for p in PAGES}
 
 # 左边栏自己画（分两组、带时间和人名），所以把 Streamlit 自带的菜单关掉
 nav = st.navigation(PAGES, position="hidden")
+with st.sidebar:
+    _gq = home_extras.search_slot()
 C.sidebar(st.session_state["nv_pages"], nav.title)
 
 # ───────────────────────── 侧栏：我是谁 ─────────────────────────
@@ -104,6 +107,7 @@ with st.sidebar:
         st.error(st.session_state["nv_login_err"])
 C.version_footer()
 
+home_extras.render_search(_gq)
 C.page_header(nav.title, st.session_state["nv_pages"])
 nav.run()
 C.page_footer(nav.title, st.session_state["nv_pages"])

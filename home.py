@@ -9,6 +9,7 @@ import streamlit as st
 import inv_rules as R
 import nv_core as C
 import nv_lark
+import home_extras as X
 
 now = C.now_la()
 T, Y = now.date(), now.date() - timedelta(days=1)
@@ -183,6 +184,18 @@ with (st.container(key="nvlist_home") if (alerts or special) else contextlib.nul
         st.markdown("<div class='nv-fine'>" + C.mi('check_circle') + " 眼下没有要回头看的。传了文件、跑了程序之后，问题和提醒会出现在这里。</div>",
                     unsafe_allow_html=True)
 st.markdown("<style>" + "".join(_css) + "</style>", unsafe_allow_html=True)
+
+# ───────────────────────── 更多：低库存 · 交接班 · 对比 · 发群 ─────────────────────────
+st.markdown("<div class='nv-h2'>更多<span class='nv-s'>低库存预警、交接班、和上个工作日比、发到 Lark 群</span></div>", unsafe_allow_html=True)
+_t1, _t2, _t3, _t4 = st.tabs(["低库存预警", "交接班", "和上个工作日比", "发到 Lark 群"])
+with _t1:
+    X.low_stock()
+with _t2:
+    X.handoff(log_today)
+with _t3:
+    X.vs_yesterday(now, log_today)
+with _t4:
+    X.lark_alert(alerts, len(done), len(C.STEP_ORDER))
 
 # ───────────────────────── 右边：表格体检 ─────────────────────────
 _pn = ["<div class='nv-pn' id='nvpn-t'><div class='nv-ph'>表格体检<span class='nv-s'>"
