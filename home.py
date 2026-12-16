@@ -119,6 +119,16 @@ st.markdown(
                         else "先在左边栏填上你的名字，运行记录才知道是谁做的。")) + "</div>",
     unsafe_allow_html=True)
 
+# ───────────────────────── 今天的 9 步 ─────────────────────────
+SHORT = {'TK 拣货单': 'TK 拣货', 'B4 赠品标注': 'B4 标注', '达人换货标注': '达人换货', '独立站拣货单': '独立站拣货', '水单': '水单',
+         '① 库存扣减中心': '库存扣减', 'B 链库存扣减': 'B 链扣减', '② TK 后台库存上传': 'TK 库存上传', '③ 独立站库存上传': '独立站库存'}
+_sp = []
+for _i, _t in enumerate(C.STEP_ORDER, 1):
+    _e = step_state(_t)
+    _cls = "now" if (_t == next_step) else (("ok" if _e["status"] == "ok" else _e["status"]) if _e else "")
+    _sp.append(f"<div class='nv-st {_cls}'><i>{_i}{' · 现在' if _t == next_step else ''}</i>{C.esc(SHORT.get(_t, _t))}</div>")
+st.markdown("<div class='nv-steps'>" + "".join(_sp) + "</div>", unsafe_allow_html=True)
+
 # ───────────────────────── 接下来 ─────────────────────────
 with st.container(key="nvres_home"):
     if next_step:
@@ -147,7 +157,8 @@ _css = []
 _bdg = ("font-size:12px;font-weight:700;width:68px;padding:2px 0;text-align:center;border-radius:99px;flex:none;line-height:1.5;")
 _tone = {"bad": "background:var(--nv-bad);color:#fff", "warn": "background:var(--nv-warnbg);color:var(--nv-warn)",
          "idle": "background:var(--nv-chip);color:var(--nv-muted)", "ok": "background:var(--nv-okbg);color:var(--nv-ok)"}
-with st.container(key="nvlist_home"):
+import contextlib
+with (st.container(key="nvlist_home") if (alerts or special) else contextlib.nullcontext()):
     for i, (lvl, badge, t, desc, pg) in enumerate(alerts):
         if pg and pg in PAGES:
             with st.container(key=f"nvhr_{i}"):
@@ -169,9 +180,8 @@ with st.container(key="nvlist_home"):
                         "<span class='t'>表格体检<br><span class='nv-s' style='font-weight:400'>这些记录程序算不了或者没把握，点开看是哪些</span></span>"
                         f"{C.mi('chevron_right', 'go')}</label></div>", unsafe_allow_html=True)
     elif not alerts:
-        st.markdown("<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg ok'>没有</span>"
-                    "<span class='t'>眼下没有要回头看的<br><span class='nv-s' style='font-weight:400'>传了文件、跑了程序之后，问题和提醒会出现在这里。</span>"
-                    "</span></div></div>", unsafe_allow_html=True)
+        st.markdown("<div class='nv-fine'>" + C.mi('check_circle') + " 眼下没有要回头看的。传了文件、跑了程序之后，问题和提醒会出现在这里。</div>",
+                    unsafe_allow_html=True)
 st.markdown("<style>" + "".join(_css) + "</style>", unsafe_allow_html=True)
 
 # ───────────────────────── 右边：表格体检 ─────────────────────────

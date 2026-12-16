@@ -304,6 +304,35 @@ hr {border-color:var(--nv-line2) !important;}
 .nv-alert {padding:12px 16px; border-radius:12px; margin-bottom:8px; border:1px solid var(--nv-line2); background:#fff;}
 .nv-alert .t {font-weight:600; font-size:14px; color:var(--nv-ink);} .nv-alert .d {font-size:12.5px; color:var(--nv-muted); margin-top:2px;}
 @media (max-width:1100px){:root{--nv-pw:340px;--nv-pw2:290px}}
+
+/* ── 12-16 改版：数字卡、状态标签、上传框中文、首页进度条 ── */
+.nv-kcards {display:flex; gap:10px; flex-wrap:wrap; margin:8px 0 6px 0;}
+.nv-kc {flex:1; min-width:110px; background:#fff; border:1px solid var(--nv-line2); border-radius:12px; padding:10px 14px;}
+.nv-kc b {display:block; font-size:24px; font-weight:700; line-height:1.25; color:var(--nv-ink);}
+.nv-kc span {font-size:12.5px; color:var(--nv-muted);}
+.nv-kc.warn {background:var(--nv-warnbg); border-color:#F3D9A8;} .nv-kc.warn b {color:var(--nv-warn);}
+.nv-kc.bad {background:#FDECEA; border-color:#F3B4AE;} .nv-kc.bad b {color:var(--nv-bad);}
+.nv-kc.ok b {color:var(--nv-ok);}
+.nv-pill {display:inline-block; font-size:12px; font-weight:700; padding:3px 11px; border-radius:99px; white-space:nowrap; margin-right:10px;}
+.nv-pill.ok {background:var(--nv-okbg); color:var(--nv-ok);} .nv-pill.warn {background:var(--nv-warnbg); color:var(--nv-warn);}
+.nv-pill.bad {background:var(--nv-bad); color:#fff;} .nv-pill.idle {background:var(--nv-chip); color:var(--nv-muted);}
+.nv-pill.go {background:var(--nv-tint); color:var(--nv-accent);}
+.nv-top .nv-pill {align-self:center;}
+/* 上传框：英文改中文 */
+[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p {font-size:0 !important;}
+[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p::after {content:"选择文件"; font-size:14px; font-weight:600;}
+[data-testid="stFileUploaderDropzoneInstructions"] span {font-size:0 !important;}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after {content:"把文件拖到这里，或点左边「选择文件」"; font-size:13px; color:var(--nv-muted);}
+/* 首页：今天的 9 步 */
+.nv-steps {display:grid; grid-template-columns:repeat(9,1fr); gap:5px; margin:16px 0 4px 0;}
+.nv-st {background:#fff; border:1px solid var(--nv-line2); border-radius:10px; padding:6px 3px; text-align:center;
+  font-size:11.5px; word-break:keep-all; color:var(--nv-muted); line-height:1.35;}
+.nv-st i {display:block; font-style:normal; font-size:11px; margin-bottom:1px; opacity:.8;}
+.nv-st.ok {background:var(--nv-okbg); border-color:#BFE3CE; color:var(--nv-ok);}
+.nv-st.warn {background:var(--nv-warnbg); border-color:#F3D9A8; color:var(--nv-warn);}
+.nv-st.bad {background:#FDECEA; border-color:#F3B4AE; color:var(--nv-bad);}
+.nv-st.now {border:2px solid var(--nv-accent); color:var(--nv-accent); font-weight:700; padding:6px 7px;}
+.nv-fine {font-size:12.5px; color:var(--nv-muted); padding:10px 4px;}
 </style>
 """
 
@@ -332,12 +361,13 @@ def _css_str(s):
 
 
 def kpis(items):
-    """结果卡里的一行小字：几个数。items: [(数字, 说明, 语气)]，语气 = ''/'ok'/'warn'/'bad'。"""
+    """结果区最上面一排数字卡：几个数一眼看完。items: [(数字, 说明, 语气)]，语气 = ''/'ok'/'warn'/'bad'。
+    颜色只有三种含义：绿 正常 / 橙 要核对 / 红 不能用。"""
     parts = []
     for it in items:
         v, label, tone = (list(it) + [""])[:3]
-        parts.append(f"<span class='{tone if tone in ('warn', 'bad') else ''}'><b>{v}</b> {label}</span>")
-    st.markdown("<div class='nv-kline'>" + "　·　".join(parts) + "</div>", unsafe_allow_html=True)
+        parts.append(f"<div class='nv-kc {tone if tone in ('ok', 'warn', 'bad') else ''}'><b>{v}</b><span>{label}</span></div>")
+    st.markdown("<div class='nv-kcards'>" + "".join(parts) + "</div>", unsafe_allow_html=True)
 
 
 def action_card(title, desc_html=""):
@@ -735,9 +765,13 @@ def sidebar(pages, current):
                     if t != current:
                         css.append(f".st-key-nvnav_{k} a{{color:var(--nv-smuted) !important}}")
                 link(t, k, sub)
-        st.markdown("<div class='nv-sdiv'></div>", unsafe_allow_html=True)
-        for t in ("Bundle 库存扣减", "新款拣货程序更新", "链接排序", "促销巡检", "运行记录", "设置"):
-            link(t, {"Bundle 库存扣减": "bundle", "新款拣货程序更新": "new", "链接排序": "sort", "促销巡检": "promo", "运行记录": "log", "设置": "set"}[t])
+        _keys = {"Bundle 库存扣减": "bundle", "新款拣货程序更新": "new", "链接排序": "sort", "促销巡检": "promo", "运行记录": "log", "设置": "set"}
+        st.markdown("<div class='nv-sdiv'></div><div class='nv-grp'>每周 / 不定期<span></span></div>", unsafe_allow_html=True)
+        for t in ("Bundle 库存扣减", "链接排序", "促销巡检", "新款拣货程序更新"):
+            link(t, _keys[t])
+        st.markdown("<div class='nv-sdiv'></div><div class='nv-grp'>系统<span></span></div>", unsafe_allow_html=True)
+        for t in ("运行记录", "设置"):
+            link(t, _keys[t])
         st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
 
 
@@ -775,6 +809,19 @@ def _panel_head(title, close_for, extra=""):
             + f"<span class='sp'></span><label class='nv-x' for='{close_for}' title='收起'>{mi('close')}</label></div>")
 
 
+def _status_pill(title):
+    """页头右上角的状态标签：今天这一步做没做、有没有问题。"""
+    e = step_state(title) if title in STEP_ORDER else None
+    if not e:
+        return "<span class='nv-pill idle'>今天还没做</span>" if title in STEP_ORDER else ""
+    hm = f"{e['ts'][11:16]} · {esc(e['who'])}"
+    if e["status"] == "bad":
+        return f"<span class='nv-pill bad'>结果不能直接用 · {hm}</span>"
+    if e["status"] == "warn":
+        return f"<span class='nv-pill warn'>{e.get('n_check') or ''} 项要核对 · {hm}</span>"
+    return f"<span class='nv-pill ok'>已完成 · {hm}</span>"
+
+
 def page_header(title, pages):
     """每个程序页最上面：小字（第几步）+ 标题 + 右上角两个图标开关（文件 / 说明）。
     右边的两栏在这里建好：文件栏是 Streamlit 容器（file_input 的选择框会放进去），说明栏是纯 HTML。"""
@@ -794,7 +841,7 @@ def page_header(title, pages):
         "<input class='nv-r' type='radio' name='nvp' id='nvp-0'><input class='nv-r' type='radio' name='nvp' id='nvp-f'>"
         "<input class='nv-r' type='radio' name='nvp' id='nvp-r'>"
         f"<div class='nv-top'><div class='tt'><div class='nv-crumb'>{crumb}</div><div class='nv-h1'>{esc(title)}</div></div>"
-        "<div class='nv-ibg'>"
+        + _status_pill(title) + "<div class='nv-ibg'>"
         f"<label class='nv-ib off' data-p='f' for='nvp-f' title='这一步用的文件'>{mi('folder')}{bd}</label>"
         f"<label class='nv-ib on' data-p='f' for='nvp-0' title='收起'>{mi('folder')}</label>"
         f"<label class='nv-ib off' data-p='r' for='nvp-r' title='这一步的说明'>{mi('menu_book')}</label>"
