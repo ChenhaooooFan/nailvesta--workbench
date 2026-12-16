@@ -101,7 +101,7 @@ if info["stamped_pages"]:
     warn_pages = [p for p in info["stamped_pages"] if _warn(p)]
     rest_pages = [p for p in info["stamped_pages"] if not _warn(p)]
     if warn_pages:
-        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。")
+        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。", fold=False)
     for p in warn_pages:
         with st.expander(_title(p), expanded=True):
             st.image(C.pdf_page_png(pdf_out, p), width="stretch")

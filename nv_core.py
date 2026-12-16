@@ -317,12 +317,31 @@ hr {border-color:var(--nv-line2) !important;}
 .nv-pill.ok {background:var(--nv-okbg); color:var(--nv-ok);} .nv-pill.warn {background:var(--nv-warnbg); color:var(--nv-warn);}
 .nv-pill.bad {background:var(--nv-bad); color:#fff;} .nv-pill.idle {background:var(--nv-chip); color:var(--nv-muted);}
 .nv-pill.go {background:var(--nv-tint); color:var(--nv-accent);}
-.nv-top .nv-pill {align-self:center;}
+.st-key-nvpill {margin:2px 0 -6px 0;}
+.st-key-nvpill .nv-pill {margin:0;}
 /* 上传框：英文改中文 */
 [data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p {font-size:0 !important;}
 [data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p::after {content:"选择文件"; font-size:14px; font-weight:600;}
 [data-testid="stFileUploaderDropzoneInstructions"] span {font-size:0 !important;}
 [data-testid="stFileUploaderDropzoneInstructions"] span::after {content:"把文件拖到这里，或点左边「选择文件」"; font-size:13px; color:var(--nv-muted);}
+.nv-fs {background:#fff; border:1px solid var(--nv-line2); border-radius:12px; padding:10px 14px; margin:8px 0;}
+.nv-fsh {display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--nv-muted); margin-bottom:6px;}
+.nv-fsh b {color:var(--nv-ink); font-size:14px;} .nv-fsh .nv-pill {margin:0 0 0 4px;}
+.nv-fcs {display:flex; flex-wrap:wrap; gap:6px;}
+.nv-fc {font-size:12.5px; padding:3px 10px; border-radius:99px; border:1px solid var(--nv-line2); white-space:nowrap;}
+.nv-fc i {font-style:normal; margin-left:6px; opacity:.7; font-size:11.5px;}
+.nv-fc.ok {background:var(--nv-okbg); border-color:#BFE3CE; color:var(--nv-ok);}
+.nv-fc.miss {background:var(--nv-warnbg); border:1px dashed #E6B766; color:var(--nv-warn); font-weight:600;}
+.nv-dayline {font-size:12.5px; color:var(--nv-muted); padding-bottom:10px;} .nv-dayline b {color:var(--nv-ink);}
+/* 提示框：不再用 Streamlit 默认的蓝/黄/绿大色块，统一成白底 + 左边一道色条 */
+[data-testid="stAlertContainer"] {border-radius:10px !important; border:1px solid var(--nv-line2) !important; background:#fff !important;
+  padding:10px 14px !important; color:var(--nv-ink) !important;}
+[data-testid="stAlertContainer"] p {font-size:13.5px; line-height:1.6; color:var(--nv-ink) !important;}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {border-left:4px solid var(--nv-sacc) !important;}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {border-left:4px solid #E9A23B !important; background:#FFFAF0 !important;}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {border-left:4px solid var(--nv-bad) !important; background:#FFF6F5 !important;}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {border-left:4px solid var(--nv-ok) !important; background:#F4FBF7 !important;}
+[data-testid="stAlertContainer"] [data-testid="stAlertDynamicIcon"] {display:none;}
 /* 首页：今天的 9 步 */
 .nv-steps {display:grid; grid-template-columns:repeat(9,1fr); gap:5px; margin:16px 0 4px 0;}
 .nv-st {background:#fff; border:1px solid var(--nv-line2); border-radius:10px; padding:6px 3px; text-align:center;
@@ -412,8 +431,31 @@ def chip(text, kind="idle"):
     return f"<span class='nv-chip nv-{kind}'>{text}</span>"
 
 
-def hint(html_text):
-    st.markdown(f"<div class='nv-hint'>{html_text}</div>", unsafe_allow_html=True)
+def hint(html_text, fold=None):
+    """灰色小字说明。fold=None：太长的（>70 个字）自动折成「说明」，点开才看；fold=False：一定直接显示
+    （放结果相关的、要对一下的提醒）；fold=True：一定折叠。"""
+    plain = re.sub(r"<[^>]+>", "", str(html_text))
+    if fold is None:
+        fold = len(plain) > 70
+    if fold:
+        with st.expander("规则说明（点开看）", expanded=False):
+            st.markdown(f"<div class='nv-hint' style='margin:0'>{html_text}</div>", unsafe_allow_html=True)
+    else:
+        st.markdown(f"<div class='nv-hint'>{html_text}</div>", unsafe_allow_html=True)
+
+
+def file_strip(rows, title="这次用到的文件"):
+    """紧凑的文件状态：缺的排前面用橙色标出来，已有的用绿色小标签（鼠标放上去看文件名）。
+    rows: [{"表": 名字, "状态": "✓ 已有"/"○ 还没有", "文件": 文件名, "时间": "09:15", "谁": 名字}]"""
+    have = [r for r in rows if str(r.get("状态", "")).startswith("✓")]
+    miss = [r for r in rows if r not in have]
+    chips = [f"<span class='nv-fc miss'>缺　{esc(r['表'])}</span>" for r in miss]
+    chips += [f"<span class='nv-fc ok' title='{esc(r.get('文件', ''))}'>{esc(r['表'])}<i>{esc(r.get('时间', ''))}</i></span>" for r in have]
+    tone = "ok" if not miss else "warn"
+    head = (f"<span class='nv-pill {tone}'>{len(have)} / {len(rows)} 份</span>"
+            + ("全部齐了" if not miss else f"还缺 {len(miss)} 份（没有的话那部分就没算）"))
+    st.markdown(f"<div class='nv-fs'><div class='nv-fsh'><b>{esc(title)}</b>{head}</div><div class='nv-fcs'>{''.join(chips)}</div></div>",
+                unsafe_allow_html=True)
 
 
 def sec(title):
@@ -675,7 +717,7 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
     f = st.file_uploader(label, type=types, key=key, label_visibility="collapsed")
     how = FILE_KINDS.get(kinds[0], {}).get("how", "")
     if f is None:
-        hint((f"从哪来：{how}。" if how else "") + (f"传一次，<b>{'、'.join(others)}</b> 也会自动用。" if others else ""))
+        hint((f"从哪来：{how}。" if how else "") + (f"传一次，<b>{'、'.join(others)}</b> 也会自动用。" if others else ""), fold=False)
         return None
     raw = f.getvalue()
     k = identify_file(f.name, raw)
@@ -841,7 +883,7 @@ def page_header(title, pages):
         "<input class='nv-r' type='radio' name='nvp' id='nvp-0'><input class='nv-r' type='radio' name='nvp' id='nvp-f'>"
         "<input class='nv-r' type='radio' name='nvp' id='nvp-r'>"
         f"<div class='nv-top'><div class='tt'><div class='nv-crumb'>{crumb}</div><div class='nv-h1'>{esc(title)}</div></div>"
-        + _status_pill(title) + "<div class='nv-ibg'>"
+        "<div class='nv-ibg'>"
         f"<label class='nv-ib off' data-p='f' for='nvp-f' title='这一步用的文件'>{mi('folder')}{bd}</label>"
         f"<label class='nv-ib on' data-p='f' for='nvp-0' title='收起'>{mi('folder')}</label>"
         f"<label class='nv-ib off' data-p='r' for='nvp-r' title='这一步的说明'>{mi('menu_book')}</label>"
@@ -854,6 +896,8 @@ def page_header(title, pages):
         + "".join(f"<div class='nv-prow'><div class='pt'><b>{esc(n)}</b><span class='nv-s'>从哪来：{esc(how)}</span></div></div>"
                   for n, _, how in needs if how)
         + "</div>", unsafe_allow_html=True)
+    with st.container(key="nvpill"):          # 页头右上角的状态标签：页面跑完再填，才是最新的
+        st.session_state["_nv_pill"] = st.empty()
     # 文件栏
     panel = st.container(key="nvpanel_files")
     with panel:
@@ -867,6 +911,12 @@ def page_header(title, pages):
                     + "<div class='nv-s' style='margin-top:12px'>要换成别的版本，在下面选；今天还没有的，页面中间会有上传框。</div>",
                     unsafe_allow_html=True)
     st.session_state["_nv_fpanel"] = panel
+
+
+def fill_status_pill(title):
+    slot = st.session_state.get("_nv_pill")
+    if slot is not None and title in STEP_ORDER:
+        slot.markdown(_status_pill(title), unsafe_allow_html=True)
 
 
 def simple_header(title, crumb="", sub=""):

@@ -386,7 +386,7 @@ checklist = rep.checklist_df()
 d1, d2 = st.columns(2)
 d1.download_button("下载 Excel 拣货单", make_excel(summary, enriched, checklist),
                    file_name=f"独立站拣货单_{C.today()}.xlsx",
-                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
 d2.download_button("下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
                    file_name=f"独立站拣货单_{C.today()}.csv", mime="text/csv")
 
