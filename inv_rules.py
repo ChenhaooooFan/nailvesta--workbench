@@ -533,6 +533,10 @@ def rule_backend(tk_files: List[Tuple[str, bytes]], slip_files: List[Tuple[str, 
                                          "问题": "slip 没写 SKU → 按款名反查后已扣"})
                 else:
                     res.problems.append({**base, "数量": row["数量"], "问题": "slip 没写 SKU，按款名也反查不到 → 没扣"})
+            elif sku and not BC.keys_in_sku(sku) and not BC.identify(row["款名"], sku) and not ACCESSORY_RE.search(row["款名"] or ""):
+                # 12-16：SKU 写了、但不是标准美甲 SKU，也认不出是 B 链配件 → 可能是写错了（NOJ32-M、NOJ048、NOJ048-XL…），不能静默跳过
+                res.problems.append({**base, "数量": row["数量"], "SKU": sku,
+                                     "问题": "slip 上的 SKU 不是标准写法，也认不出是配件 / 赠品 → 没扣，请核对是不是写错了"})
             else:
                 res.infos.append({**base, "数量": row["数量"], "说明": f"配件/赠品 {sku or row['款名']}（不扣）"})
         recon.append({"文件": fname, "类型": "独立站 Slip", "PDF 标注件数": slip_total, "程序读到": got,

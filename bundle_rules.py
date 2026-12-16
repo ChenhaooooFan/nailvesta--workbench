@@ -105,6 +105,20 @@ def bchain_key(sku) -> str | None:
     return ks[0] if ks else None
 
 
+def sellable_from_stock(info: dict, stock_map: Dict[str, float]):
+    """② TK 库存上传用：这个 Bundle 现在最多还能卖几套。每个组件（含固定赠品）库存 ÷ 每套用量（向下取整，负数当 0），取最少的。
+    返回 (套数 或 None, [(款名, SKU, 库存, 每套用量, 能卖几套)], [查不到库存的组件])。只要有一个组件查不到库存就不猜（套数=None）。"""
+    per, miss = [], []
+    for c in info["components"]:
+        sku, q = str(c["sku"]).strip().upper(), max(int(c["qty"]), 1)
+        if sku in stock_map:
+            st = int(stock_map[sku])
+            per.append((c["name"], sku, st, q, st // q if st > 0 else 0))
+        else:
+            miss.append(f"{c['name']}（{sku}）")
+    return (None if miss or not per else min(x[4] for x in per)), per, miss
+
+
 def size_of(info: dict) -> str:
     return info["seller_sku"].rsplit("-", 1)[-1].strip().upper()
 
