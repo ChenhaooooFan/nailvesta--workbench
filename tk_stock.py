@@ -24,6 +24,7 @@ from xlsx2csv import Xlsx2csv
 
 import bchain_catalog as BC
 import bchain_rules
+import bundle_rules as BR
 import tk_link_check as LC
 import nv_lark
 from nv_report import Report
@@ -295,6 +296,7 @@ def main():
 
     result_list = []
     rows_bchain, rows_bchain_kept = [], []
+    rows_bundle, rows_bundle_unknown = [], []
     rows_kept, rows_ignored, rows_bundle_missing, rows_blank_stock, rows_neg, rows_badfmt = [], [], [], [], [], []
     changes = []
     n_sku_rows = 0
@@ -308,6 +310,24 @@ def main():
         n_sku_rows += 1
         product_name = cell_str(df_tiktok.iat[i, product_name_col]) if product_name_col is not None else ""
         base = {"Excel 行": i + 1, "商品": product_name[:60], "Seller SKU": raw_sku}
+
+        # 12-16 Bundle 链接（Xmas / Cute / Classic / CHRISTMAS GIFT BOX）：卖家 SKU 不在库存表里，
+        # 按对照表把每个组件（含固定赠品）的库存 ÷ 每套用量，取最少的那个写进 TikTok。其它 SKU 的算法一点没动。
+        _binfo = BR.lookup(raw_sku)
+        if _binfo is not None:
+            _bq0, _per, _miss = BR.sellable_from_stock(_binfo, stock_map)
+            if _miss:                      # 有组件查不到库存：不猜，保留 TikTok 原库存
+                result_list.append(original_qty)
+                rows_bundle_unknown.append({**base, "缺库存的组件": "、".join(_miss), "保留原库存": original_qty})
+                continue
+            _bq = str(_bq0)
+            result_list.append(_bq)
+            changes.append({**base, "TikTok 原来": original_qty, "改成": _bq})
+            _low = min(_per, key=lambda x: x[4])
+            rows_bundle.append({**base, "TikTok 原来": original_qty, "写进 TikTok": _bq,
+                                "卡住的组件": f"{_low[0]}（{_low[1]}）库存 {_low[2]}" + (f" ÷ {_low[3]}" if _low[3] > 1 else ""),
+                                "组件数": len(_per)})
+            continue
 
         result = compute_stock_result(raw_sku.upper(), stock_map)
         computed = result["computed_qty"]
@@ -400,6 +420,17 @@ def main():
         nvr.check(f"{det['Seller SKU'].nunique()} 个 Bundle 有组件在库存表里找不到 → Bundle 库存写成了 0",
                   f"例如 {det.iloc[0]['Seller SKU']} 缺 {det.iloc[0]['缺的组件']}。", detail=det,
                   fix="让库存表补上缺的组件款；补完重新跑。")
+
+    if rows_bundle_unknown:
+        det = pd.DataFrame(rows_bundle_unknown)
+        nvr.check(f"{det['Seller SKU'].nunique()} 个 Bundle 链接有组件查不到库存 → 没更新，保留了 TikTok 原库存",
+                  f"例如 {det.iloc[0]['Seller SKU']} 缺 {det.iloc[0]['缺库存的组件']}。", detail=det,
+                  fix="让库存表补上缺的组件（B 链组件要先在 B 链库存页算好或传 B 链库存表）；补完重新跑。")
+    if rows_bundle:
+        det = pd.DataFrame(rows_bundle)
+        nvr.info(f"Bundle 链接 {len(det)} 行按组件库存更新（Xmas / Cute / Classic / 圣诞礼盒）",
+                 "每个 Bundle 的可售数 = 各组件（含固定赠品）库存 ÷ 每套用量，取最少的那个；这几行不需要改 TikTok 上的 SKU。",
+                 detail=det)
 
     if rows_bchain:
         nvr.done(f"B 链商品 {len(rows_bchain)} 行按 B 链库存更新", "（工具包 = 库存个数 ÷ 10）")
