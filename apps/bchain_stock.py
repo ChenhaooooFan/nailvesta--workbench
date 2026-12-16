@@ -42,15 +42,17 @@ with c1:
     T = st.date_input("核算日（洛杉矶时间）", value=la_today, key="bc_day")
 Y = T - timedelta(days=1)
 with c2:
-    C.hint(f"取数规则和 ① 库存扣减中心一样：当天 <b>{T:%m/%d}</b>：后台订单 · 其它出库 · B4 · 普通水单 · 退货　｜　"
-           f"前一天 <b>{Y:%m/%d}</b>：达人换货 · 深达水单。这里只算 B 链商品，美甲不动。")
+    st.markdown(f"<div class='nv-dayline'>当天 <b>{T:%m/%d}</b>　·　前一天 <b>{Y:%m/%d}</b>（达人换货、深达水单按前一天）　·　只算 B 链商品，美甲不动</div>",
+                unsafe_allow_html=True)
+C.hint("取数规则和 ① 库存扣减中心一样：当天 = 后台订单 · 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
+       "核算前库存用「当前库存」这一列（盘货库存那一列不看），盘完库请直接改 Lark 的「当前库存」。", fold=True)
 
 # ───────────────────────── 2. 文件 ─────────────────────────
 f1, f2 = st.columns([1, 1.4], gap="medium")
 with f1:
     inv_file = C.file_input("B链库存表", "B 链库存表（Lark 导出 CSV）", key="bc_inv", types=["csv"])
 with f2:
-    more = st.file_uploader("其它文件今天还没传的，拖到这里（和 ① 用的是同一批，传过就不用再传）",
+    more = st.file_uploader("其它文件（和 ① 用的是同一批，传过的不用再传）",
                             type=["csv", "pdf"], accept_multiple_files=True, key="bc_files")
     unknown = []
     for f in more or []:
@@ -68,23 +70,19 @@ for k in R.SPECIAL_SOURCES:
                  "文件": v["fname"] if v else "", "时间": f"{v['at']:%H:%M}" if v else "", "谁": v["who"] if v else ""})
 pdf_cands = C.files_today("TikTok List") + C.files_today("独立站 Slip")
 
-st.markdown("<div class='nv-flabel'>这次核算用到的文件</div>", unsafe_allow_html=True)
-cc1, cc2 = st.columns([1.35, 1], gap="medium")
-with cc1:
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=36 * (len(rows) + 1) + 4)
-with cc2:
-    chosen = []
-    if pdf_cands:
-        for e in sorted(pdf_cands, key=lambda e: e["at"]):
-            if st.checkbox(f"{e['kind']}　{e['name']}", value=True, key=f"bc_pdf_{e['md5']}",
-                           help=f"{e['at']:%H:%M} {e['who']} 传的"):
-                chosen.append(e)
-        C.hint("勾选要和 ① 库存扣减中心保持一致：同一批单只留一份，多批（CBT、USPS…）都勾上。")
-    else:
-        st.caption("今天还没有 TikTok List / 独立站 Slip。拖进上面的框，或者先在拣货单页面传。")
+_pdf_rows = [{"表": "TikTok List / 独立站 Slip", "状态": "✓ 已有" if pdf_cands else "○ 还没有",
+              "文件": "、".join(e["name"] for e in pdf_cands), "时间": f"{pdf_cands[-1]['at']:%H:%M}" if pdf_cands else ""}]
+C.file_strip(rows + _pdf_rows)
+chosen = []
+if pdf_cands:
+    st.markdown("<div class='nv-flabel'>参与扣减的 PDF</div>", unsafe_allow_html=True)
+    for e in sorted(pdf_cands, key=lambda e: e["at"]):
+        if st.checkbox(f"{e['kind']}　{e['name']}", value=True, key=f"bc_pdf_{e['md5']}",
+                       help=f"{e['at']:%H:%M} {e['who']} 传的"):
+            chosen.append(e)
+    C.hint("勾选要和 ① 库存扣减中心保持一致：同一批单只留一份，多批（CBT、USPS…）都勾上。", fold=False)
 
 if inv_file is None:
-    st.info("先放一份 B 链库存表：Lark「B 链产品库存」→ B链当前库存 → 导出 CSV。")
     st.stop()
 
 nvr = Report("B链库存扣减")
@@ -104,7 +102,6 @@ if stock_col is None:
     with REPORT_SLOT:
         nvr.render()
     st.stop()
-C.hint("核算前库存用 <b>当前库存</b> 这一列（盘货库存那一列不看）。盘完库请直接改 Lark 的「当前库存」。")
 
 nail_keys = set()
 if "库存表" in shared and "SKU编码" in shared["库存表"]["df"].columns:

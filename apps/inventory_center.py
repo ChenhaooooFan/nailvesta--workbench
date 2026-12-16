@@ -33,8 +33,8 @@ with c1:
     T = st.date_input("核算日（洛杉矶时间）", value=la_today)
 Y = T - timedelta(days=1)
 with c2:
-    C.hint(f"当天 <b>{T:%m/%d}</b>：其它出库 · B4 · 普通水单 · 退货　｜　前一天 <b>{Y:%m/%d}</b>：达人换货 · 深达水单。"
-           "各张 Lark 总表直接导出、不用 filter，程序按《库存核算规则》自动挑。")
+    st.markdown(f"<div class='nv-dayline'>当天 <b>{T:%m/%d}</b>　·　前一天 <b>{Y:%m/%d}</b>（达人换货、深达水单按前一天）</div>",
+                unsafe_allow_html=True)
 
 # ───────────────────────── 2. 文件 ─────────────────────────
 if C.lark_token():
@@ -46,7 +46,7 @@ if C.lark_token():
             st.error(f"{_k}：{_m}")
     lc2.caption("用你自己的 Lark 身份直接读此刻的总表，不用导出。PDF 还是要传。")
 
-new_files = st.file_uploader("把今天的文件拖进来：Lark 导出的 CSV、TikTok List、独立站 Slip 都可以，一次多选",
+new_files = st.file_uploader("今天的文件（Lark 导出的表、TikTok List、独立站 Slip，可一次多选）",
                              type=["csv", "pdf"], accept_multiple_files=True, key="ic_files")
 unknown = []
 for f in new_files or []:
@@ -55,7 +55,8 @@ for f in new_files or []:
         C.put_file(_k, f.name, f.getvalue())
     else:
         unknown.append(f.name)
-C.hint("传过的文件会存进今日文件，<b>B4 标注、水单、拣货单</b>也能直接用；同一张表传了好几次，用最新的那份。")
+C.hint("各张 Lark 总表直接导出、不用 filter，程序按《库存核算规则》自动挑：当天 = 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
+       "传过的文件会存进今日文件，B4 标注、水单、拣货单也能直接用；同一张表传了好几次，用最新的那份。", fold=True)
 
 shared = C.tables_today()
 NEED = ["库存表"] + R.SPECIAL_SOURCES
@@ -67,24 +68,21 @@ for k in NEED:
 pdf_cands = C.files_today("TikTok List") + C.files_today("独立站 Slip")
 tk_slips_today = C.files_today("TikTok Slip")
 
-st.markdown("<div class='nv-flabel'>这次核算用到的文件</div>", unsafe_allow_html=True)
-cc1, cc2 = st.columns([1.35, 1], gap="medium")
-with cc1:
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=36 * (len(rows) + 1) + 4)
-    if "B4G1" in shared:
-        C.hint(f"B4 表是 <b>{shared['B4G1']['at']:%H:%M}</b> 那份。之后又打包了的话，回 Lark 重新导出再拖进来（要有「已打包」状态才算）。")
-with cc2:
-    chosen = []
-    if pdf_cands:
-        for e in sorted(pdf_cands, key=lambda e: e["at"]):
-            if st.checkbox(f"{e['kind']}　{e['name']}", value=True, key=f"ic_pdf_{e['md5']}",
-                           help=f"{e['at']:%H:%M} {e['who']} 传的"):
-                chosen.append(e)
-        C.hint("勾上的 PDF 都会扣库存。同一批单只留一份，多批（CBT、USPS…）都勾上。")
-    else:
-        st.caption("今天还没有 TikTok List / 独立站 Slip。拖进上面的框，或者先在拣货单页面传。")
-    if tk_slips_today:
-        C.hint(f"TikTok Packing Slip（{len(tk_slips_today)} 份）不参与扣减：TK 订单只按 List 算，两份都算会扣两次。")
+_pdf_rows = [{"表": "TikTok List / 独立站 Slip", "状态": "✓ 已有" if pdf_cands else "○ 还没有",
+              "文件": "、".join(e["name"] for e in pdf_cands), "时间": f"{pdf_cands[-1]['at']:%H:%M}" if pdf_cands else ""}]
+C.file_strip(rows + _pdf_rows)
+if "B4G1" in shared:
+    C.hint(f"B4 表是 <b>{shared['B4G1']['at']:%H:%M}</b> 那份。之后又打包了的话，回 Lark 重新导出再拖进来（要有「已打包」状态才算）。", fold=False)
+chosen = []
+if pdf_cands:
+    st.markdown("<div class='nv-flabel'>参与扣减的 PDF</div>", unsafe_allow_html=True)
+    for e in sorted(pdf_cands, key=lambda e: e["at"]):
+        if st.checkbox(f"{e['kind']}　{e['name']}", value=True, key=f"ic_pdf_{e['md5']}",
+                       help=f"{e['at']:%H:%M} {e['who']} 传的"):
+            chosen.append(e)
+    C.hint("勾上的 PDF 都会扣库存。同一批单只留一份，多批（CBT、USPS…）都勾上。", fold=False)
+if tk_slips_today:
+    C.hint(f"TikTok Packing Slip（{len(tk_slips_today)} 份）不参与扣减：TK 订单只按 List 算，两份都算会扣两次。")
 
 if "库存表" not in shared:
     st.stop()
@@ -310,7 +308,7 @@ if recon or tk_slip or bad_pdf:
         _parts.append(f"TikTok Packing Slip {len(tk_slip)} 份（不扣）")
     if bad_pdf:
         _parts.append(f"认不出的 PDF {len(bad_pdf)} 份（没扣）")
-    C.hint("这次扣库存用了：" + "　｜　".join(_parts) + "。<b>和今天实际导出的份数对一下</b>，少了或多了就回去检查勾选。")
+    C.hint("这次扣库存用了：" + "　｜　".join(_parts) + "。<b>和今天实际导出的份数对一下</b>，少了或多了就回去检查勾选。", fold=False)
     if len(_rc):
         st.dataframe(_rc, hide_index=True, width="stretch")
 

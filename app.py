@@ -71,43 +71,72 @@ st.session_state["nv_pages"] = {p.title: p for p in PAGES}
 nav = st.navigation(PAGES, position="hidden")
 with st.sidebar:
     _gq = home_extras.search_slot()
-C.sidebar(st.session_state["nv_pages"], nav.title)
-
-# ───────────────────────── 侧栏：我是谁 ─────────────────────────
-with st.sidebar:
-    tok = C.lark_token()
-    if tok:
-        c1, c2 = st.columns([4, 2], vertical_alignment="center")
-        c1.markdown(f"<div class='nv-me'><i>{C.esc(tok['name'][:1])}</i><div>{C.esc(tok['name'])}<small>已用 Lark 登录</small></div></div>",
-                    unsafe_allow_html=True)
-        if c2.button("退出", key="nv_logout"):
-            st.session_state.pop("nv_lark", None)
-            st.rerun()
-    elif nv_lark.configured():
-        # 每个浏览器会话只发一个 state，过期（15 分钟）的顺手清掉，
-        # 否则每次页面刷新都新增一条、只有登录成功才删，会越积越多
-        _states, _now = _login_states(), time.time()
-        for _k in [k for k, t in list(_states.items()) if t < _now - 900]:
-            _states.pop(_k, None)
-        state = st.session_state.get("nv_login_state")
-        if not state or state not in _states:
-            state = nv_lark.new_state()
-            _states[state] = _now
-            st.session_state["nv_login_state"] = state
-        # Streamlit Cloud 把 App 装在 iframe 里：必须让整个页面（_top）跳去 Lark，
-        # 否则 Lark 回跳时在 iframe 里加载，Streamlit 的访问验证会「redirected too many times」
-        _url = nv_lark.login_url(state)
-        st.markdown(f"<a class='nv-lark' href='{_url}' target='_top'>用 Lark 登录</a>"
-                    f"<div class='nv-lark2'>点了没反应？<a href='{_url}' target='_blank'>在新标签页登录</a>"
-                    "<br>登录后运行记录记到你名下，并能直接读 Lark 表。</div>", unsafe_allow_html=True)
-    else:
-        st.text_input("你的名字（用于运行记录）", key="nv_operator",
-                      help="管理员配置好 Lark 登录后，这里会变成「用 Lark 登录」。")
-    if st.session_state.get("nv_login_err"):
-        st.error(st.session_state["nv_login_err"])
-C.version_footer()
-
 home_extras.render_search(_gq)
 C.page_header(nav.title, st.session_state["nv_pages"])
-nav.run()
+
+
+def _sidebar_and_status():
+    """左边栏和页头状态标签放在页面跑完之后画，这样刚跑完的这一步马上就显示成已完成。"""
+    C.sidebar(st.session_state["nv_pages"], nav.title)
+
+    # ───────────────────────── 侧栏：我是谁 ─────────────────────────
+    with st.sidebar:
+        tok = C.lark_token()
+        if tok:
+            c1, c2 = st.columns([4, 2], vertical_alignment="center")
+            c1.markdown(f"<div class='nv-me'><i>{C.esc(tok['name'][:1])}</i><div>{C.esc(tok['name'])}<small>已用 Lark 登录</small></div></div>",
+                        unsafe_allow_html=True)
+            if c2.button("退出", key="nv_logout"):
+                st.session_state.pop("nv_lark", None)
+                st.rerun()
+        elif nv_lark.configured():
+            # 每个浏览器会话只发一个 state，过期（15 分钟）的顺手清掉，
+            # 否则每次页面刷新都新增一条、只有登录成功才删，会越积越多
+            _states, _now = _login_states(), time.time()
+            for _k in [k for k, t in list(_states.items()) if t < _now - 900]:
+                _states.pop(_k, None)
+            state = st.session_state.get("nv_login_state")
+            if not state or state not in _states:
+                state = nv_lark.new_state()
+                _states[state] = _now
+                st.session_state["nv_login_state"] = state
+            # Streamlit Cloud 把 App 装在 iframe 里：必须让整个页面（_top）跳去 Lark，
+            # 否则 Lark 回跳时在 iframe 里加载，Streamlit 的访问验证会「redirected too many times」
+            _url = nv_lark.login_url(state)
+            st.markdown(f"<a class='nv-lark' href='{_url}' target='_top'>用 Lark 登录</a>"
+                        f"<div class='nv-lark2'>点了没反应？<a href='{_url}' target='_blank'>在新标签页登录</a>"
+                        "<br>登录后运行记录记到你名下，并能直接读 Lark 表。</div>", unsafe_allow_html=True)
+        else:
+            st.text_input("你的名字（用于运行记录）", key="nv_operator",
+                          help="管理员配置好 Lark 登录后，这里会变成「用 Lark 登录」。")
+        if st.session_state.get("nv_login_err"):
+            st.error(st.session_state["nv_login_err"])
+    C.version_footer()
+
+    C.fill_status_pill(nav.title)
+
+
+class _PageStop(BaseException):
+    pass
+
+
+_real_stop = st.stop
+
+
+def _soft_stop():
+    """页面里的 st.stop() 先只中断页面本身，等左边栏画完再真正停（Streamlit 一 stop 就什么也画不出来了）。"""
+    raise _PageStop()
+
+
+st.stop = _soft_stop
+_stopped = False
+try:
+    nav.run()
+except _PageStop:
+    _stopped = True
+finally:
+    st.stop = _real_stop
+_sidebar_and_status()
+if _stopped:
+    _real_stop()
 C.page_footer(nav.title, st.session_state["nv_pages"])

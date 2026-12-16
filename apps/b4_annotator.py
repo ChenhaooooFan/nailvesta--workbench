@@ -679,7 +679,7 @@ if page_items:
     rest_pages = [i for i in sorted(page_items) if i not in warn_pages]
     st.subheader(f"已贴标签的页面预览（共 {len(page_items)} 页）")
     if warn_pages:
-        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。")
+        C.hint(f"下面先列出 <b>{len(warn_pages)} 页需核对</b>的；其余 {len(rest_pages)} 页在最下面挑着看。", fold=False)
         for page_idx in warn_pages:
             with st.expander(_tags(page_idx), expanded=True):
                 _show_page(page_idx)

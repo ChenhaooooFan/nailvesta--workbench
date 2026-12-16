@@ -94,7 +94,7 @@ with tabs[0]:
     results["Best Seller"] = res
     if new_arc is not None:
         C.hint(f"年度榜已按全年订单重建（{C.esc(new_arc.meta['年度范围'])}）。"
-               "<b>下载年度存档保存好</b>，下个月更新前每周做 Best Seller 都要把它一起传上来。")
+               "<b>下载年度存档保存好</b>，下个月更新前每周做 Best Seller 都要把它一起传上来。", fold=False)
         st.download_button("下载年度存档 Excel", data=L.archive_to_xlsx(new_arc),
                            file_name=f"BestSeller_年度存档_{today:%Y%m%d}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="ls_bs_arc_dl")
