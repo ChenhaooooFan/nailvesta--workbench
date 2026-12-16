@@ -41,6 +41,7 @@ def test_nail_bases():
     assert XG.nail_bases("npx022 - m".replace(" ", "")) == ["NPX022"]
     assert XG.nail_bases("NPF014NPJ016-M") == ["NPF014", "NPJ016"]
     assert XG.nail_bases("NPF027NRP001-M") == ["NPF027"]          # 组合里的卸甲笔不算
+    assert XG.nail_bases("NPX022NVP001-M") == ["NPX022"] and XG.nail_bases("NPX022NAG001-S") == ["NPX022"]   # 精华笔 / 小米胶（只在 B 链目录里）也不算
     assert XG.nail_bases("NRP001") == [] and XG.nail_bases("NF001-S") == [] and XG.nail_bases("NF001") == []
     assert XG.nail_bases("") is None
 

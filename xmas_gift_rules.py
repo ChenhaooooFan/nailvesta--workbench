@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from typing import List
 
+import bchain_catalog as BC
 import bundle_rules as BR
 from sku_data import B_CHAIN_SKU_MAP
 
@@ -26,7 +27,8 @@ XMAS_BASES = frozenset({
     "NOJ050",
 })
 
-_NOT_NAIL = {"NF001"} | set(B_CHAIN_SKU_MAP)
+# B 链商品：老表 B_CHAIN_SKU_MAP + 现在的 B 链目录（精华笔 NVP001、小米胶 NAG001 等只在目录里）都不算指甲
+_NOT_NAIL = {"NF001"} | set(B_CHAIN_SKU_MAP) | {s for p in BC.CATALOG for s in p["skus"]}
 _SIZED = re.compile(r"((?:[A-Z]{3}\d{3}|NM001|NF001){1,4})-([SML])(?![A-Z0-9])")
 
 
