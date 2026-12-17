@@ -97,7 +97,7 @@ def _stock_df():
 def low_stock():
     kind, e, df = _stock_df()
     if df is None or "SKU编码" not in df.columns:
-        st.markdown("<div class='nv-fine'>今天还没有库存表。传了库存表（或做完 ① 库存扣减）后，这里会列出库存偏低的 SKU。</div>",
+        st.markdown("<div class='nv-fine'>今天还没有库存表。传了库存表（或做完「库存核算」）后，这里会列出库存偏低的 SKU。</div>",
                     unsafe_allow_html=True)
         return
     nums = [c for c in df.columns if c == "当前库存" or re.match(r"^\s*\d{1,2}/\d{1,2}\s*$", str(c))]
@@ -110,7 +110,7 @@ def low_stock():
     d["_n"] = pd.to_numeric(d[col], errors="coerce")
     d["款式"] = d["产品名称"].replace("", pd.NA).ffill().fillna("") if "产品名称" in d.columns else ""
     low = d[d["_n"].notna() & (d["_n"] <= thr)]
-    src = "① 核算后" if kind == "核算后库存" else "库存表（还没扣今天的）"
+    src = "库存核算后" if kind == "核算后库存" else "库存表（还没扣今天的）"
     if low.empty:
         st.markdown(f"<div class='nv-fine'>{C.mi('check_circle')} 没有库存 ≤ {thr} 的 SKU。（数据：{src}，{e['at']:%H:%M}）</div>",
                     unsafe_allow_html=True)

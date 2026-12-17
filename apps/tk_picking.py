@@ -495,7 +495,7 @@ def render_uploaders():
         catalog_file = C.file_input("产品图册", "产品图册 CSV（有它才有库位）", key="catalog", types=["csv"], optional=True)
 
     batch=O.batches("TikTok List",pdf_file)
-    if not pdf_file or not C.run_button("生成 TK 拣货单",批次=[(f.name,f.file_id) for f in batch]):
+    if not pdf_file or not C.run_button("生成 TikTok 拣货单",批次=[(f.name,f.file_id) for f in batch]):
         stop_page()
 
     sku_to_location = {}
@@ -575,7 +575,7 @@ def build_report(r: ParseResult, pivot: pd.DataFrame, has_catalog: bool, catalog
     fb = sorted(p for p in pivot["SKU Prefix"] if p not in SKU_NAMES and p in CATALOG_NAMES)
     if fb:
         rep.info("这些款 sku_data.py 还没收录，已用图册里的款名", "、".join(f"{p} {CATALOG_NAMES[p]}" for p in fb)
-                 + "。不影响拣货；有空在「新款拣货程序更新」里补上即可。")
+                 + "。不影响拣货；有空在「新款管理」里补上即可。")
 
     # ⑤ 库位
     if not has_catalog:

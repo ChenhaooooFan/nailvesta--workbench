@@ -217,6 +217,8 @@ def flush(timeout=15):
 
 # ───────────────────────── 对外：读（程序启动时） ─────────────────────────
 def load_runlog(limit=3000):
+    """运行记录只留最近 limit 条；工作流事件（满额送笔活动、Bundle 组合配置、排序、交接、任务状态…）全部留下。
+    12-17：以前是连事件一起只留最近 3000 条，记录多了以后，早先保存的活动设置 / Bundle 配置重启后就读不回来了。"""
     out = []
     for f in _list("runlog"):
         try:
@@ -224,7 +226,9 @@ def load_runlog(limit=3000):
         except Exception:  # noqa: BLE001
             pass
     out.sort(key=lambda e: e.get("ts", ""))
-    return out[-limit:]
+    events = [e for e in out if e.get("event")]
+    runs = [e for e in out if not e.get("event")]
+    return sorted(events + runs[-limit:], key=lambda e: e.get("ts", ""))
 
 
 def load_metrics(days):

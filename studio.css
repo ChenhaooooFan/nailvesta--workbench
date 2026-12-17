@@ -43,3 +43,34 @@ section[data-testid=stSidebar]{border-right:1px solid var(--nv-line)}
 [data-testid=stMain] .st-key-day_tasks [data-testid=stHorizontalBlock]:has(>[data-testid=stColumn]){display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:3px}
 [data-testid=stMain] .st-key-day_tasks [data-testid=stHorizontalBlock]>[data-testid=stColumn]{min-width:0!important;width:auto!important}
 }
+
+/* ── 12-17 左边栏整理：分组标题和条目左边对齐、去掉分隔线、选中态整行粉底、图标统一大小、备份提醒单独成卡 ── */
+.st-key-nvnav_groups{gap:6px!important}
+.st-key-nvnav_groups [data-testid=stExpander] details{border:none!important;background:transparent!important;box-shadow:none!important}
+.st-key-nvnav_groups details summary{padding:6px 12px!important;min-height:0;background:transparent!important;border:none!important;flex-direction:row-reverse;justify-content:space-between}
+.st-key-nvnav_groups details summary>span{width:100%;flex-direction:row-reverse;justify-content:space-between;gap:0}
+.st-key-nvnav_groups details summary:hover p{color:var(--nv-sink)}
+.st-key-nvnav_groups details summary [data-testid=stIconMaterial]{font-size:16px;color:#a0a7b4}
+.st-key-nvnav_groups details summary p{font-size:12px!important;font-weight:600;color:#8a93a3;letter-spacing:.08em}
+.st-key-nvnav_groups [data-testid=stExpanderDetails]{padding:0 0 4px 0!important;border:none!important}
+.st-key-nvnav_groups [data-testid=stExpanderDetails] [data-testid=stVerticalBlock]{gap:2px!important}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stElementContainer]{margin:0!important}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink],[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink]>div{width:100%}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink-NavLink]{display:flex;width:100%;box-sizing:border-box;align-items:center;gap:10px;padding:7px 12px;margin:0;border-radius:8px;background:none;color:var(--nv-sink)}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink-NavLink]:hover{background:var(--nv-shover)}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink-NavLink]>span:first-child{width:20px;flex:none;display:flex;justify-content:center}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink-NavLink] [data-testid=stIconMaterial]{font-size:19px;margin:0;color:#5d6575}
+[data-testid=stSidebar] .st-key-nvnav_groups [data-testid=stPageLink-NavLink] p{font-size:14px;line-height:1.4;font-weight:450;color:inherit}
+[data-testid=stSidebar] .st-key-nvnav_on [data-testid=stPageLink-NavLink],[data-testid=stSidebar] .st-key-nvnav_on [data-testid=stPageLink-NavLink]:hover{background:var(--nv-tint)!important;color:#a32d57!important}
+[data-testid=stSidebar] .st-key-nvnav_on [data-testid=stPageLink-NavLink] p{font-weight:600}
+[data-testid=stSidebar] .st-key-nvnav_on [data-testid=stPageLink-NavLink] [data-testid=stIconMaterial]{color:#a32d57}
+.st-key-nvnav_alert{margin-top:10px;padding-top:12px;border-top:1px solid var(--nv-line)}
+[data-testid=stSidebar] .st-key-nvnav_alert [data-testid=stPageLink-NavLink]{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:9px;background:#fff7ea;border:1px solid #f3dfb8;color:var(--nv-warn)}
+[data-testid=stSidebar] .st-key-nvnav_alert [data-testid=stPageLink-NavLink]:hover{background:#fff1d9}
+[data-testid=stSidebar] .st-key-nvnav_alert [data-testid=stPageLink-NavLink] p{font-size:12.5px;font-weight:600;color:var(--nv-warn)!important}
+[data-testid=stSidebar] .st-key-nvnav_alert [data-testid=stIconMaterial]{font-size:17px;color:inherit}
+[data-testid=stSidebar] .st-key-nvnav_alert [data-testid=stPageLink-NavLink]::after{content:"查看 ›";margin-left:auto;font-size:12px;font-weight:500;opacity:.8}
+
+/* 12-17：上传框压扁一点（以前一个框接近 70px 高，B4 这种 4 个框的页面要往下翻一屏才到运行按钮） */
+[data-testid="stMain"] [data-testid="stFileUploaderDropzone"]{padding:8px 12px !important;min-height:0}
+[data-testid="stMain"] [data-testid="stFileUploaderDropzone"] button{padding:4px 12px;min-height:34px}

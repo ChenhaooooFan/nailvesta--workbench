@@ -72,6 +72,8 @@ with campaigns:
         end=st.date_input("结束日期",date.fromisoformat(config.get("end",C.today())))
         amount=st.number_input("实付门槛（含税，不含运费）",min_value=0.01,value=float(config.get("amount",54.99)))
         st.caption("满额送 1 支卸甲笔。B4 指定赠品与圣诞规则继续独立核对。")
+        if config and date.fromisoformat(config["end"]) < C.now_la().date():
+            st.caption(f":orange[上一次活动 {config['start']} ～ {config['end']} 已经结束。下次活动改好日期再保存。]")
         if st.form_submit_button("保存 B4 默认活动"):
             if start>end:st.error("结束日期不能早于开始日期。")
             else:

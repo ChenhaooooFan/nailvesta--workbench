@@ -33,12 +33,14 @@ from nv_report import Report
 
 _c1 = _c2 = _c3 = st.container()   # 12-06：不分列了
 with _c1:
-    inventory_file = C.file_input(["核算后库存", "库存表"], "美甲库存（优先用 ① 算好的）", key="tks_inv", types=["csv"])
+    inventory_file = C.file_input(["核算后库存", "库存表"], "美甲库存（优先用「库存核算」算好的）", key="tks_inv", types=["csv"])
 with _c2:
     bchain_file = C.file_input(["B链核算后库存", "B链库存表"], "B 链库存（优先用 B 链页算好的）", key="tks_binv",
                                types=["csv"], optional=True)
 with _c3:
     tiktok_file = C.file_input("TikTok 库存模板", "TikTok 批量编辑模板（xlsx）", key="tks_tpl", types=["xlsx"])
+for _f, _k in ((inventory_file, "tks_inv"), (bchain_file, "tks_binv")):    # 12-17：算好的库存过时了先拦一下
+    W.stale_guard(getattr(_f, "entry", None), _k)
 C.hint("生成 <b>Quantity in Pick Up Warehouse</b> 这一列，复制粘回模板。按表头名找列，模板换列也不影响。")
 REPORT_SLOT = st.container()
 
@@ -258,7 +260,7 @@ def main():
     if "SKU编码" not in inv.columns or "当前库存" not in inv.columns:
         nvr.stop("库存文件里没有 `SKU编码` 和 `当前库存` 两列",
                  "可能传错了文件（比如传成了图册或 TikTok 导出）。",
-                 fix="从 Lark 产品库存表导出 CSV，上传到「美甲库存」那一格（或者先做 ① 库存扣减中心，这里会自动带上）。")
+                 fix="从 Lark 产品库存表导出 CSV，上传到「美甲库存」那一格（或者先做「库存核算」，这里会自动带上）。")
         return nvr, None
 
     inv["SKU"] = inv["SKU编码"].astype(str).apply(clean_sku).str.upper()
@@ -696,4 +698,4 @@ if tiktok_file and inventory_file and C.run_button("生成 TikTok 库存模板")
             with t2:
                 st.dataframe(s["zero_df"], hide_index=True, width="stretch", height=320)
 else:
-    st.info("请准备：① 美甲库存（① 库存扣减中心算好后会自动带过来）② B 链库存（B 链库存扣减页算好后自动带过来）③ TikTok 批量编辑模板（xlsx）。")
+    st.info("请准备：1. 美甲库存（「库存核算」算好后会自动带过来）　2. B 链库存（B 链库存扣减页算好后自动带过来）　3. TikTok 批量编辑模板（xlsx）。")

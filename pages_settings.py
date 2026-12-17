@@ -59,7 +59,7 @@ for name, ok, why in checks:
 # ───────────────────────── 表格链接 ─────────────────────────
 C.sec("Lark 表格链接")
 st.caption("在 Lark 里打开这张表 → 点一下左边对应的数据表 → 复制浏览器地址栏（要带 ?table=tbl… 那段）。"
-           "配好后首页能一键读取全部表，库存扣减中心也不用再导出上传。")
+           "配好后首页能一键读取全部表，「库存核算」也不用再导出上传。")
 links = nv_lark.table_links()
 new = {}
 for k in nv_lark.TABLE_KINDS:

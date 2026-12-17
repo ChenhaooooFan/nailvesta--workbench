@@ -36,7 +36,7 @@ C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链�
        "库存核算会包含选中的 Bundle。追加 List 后请重新核算，上传文件不会触发扣减。")
 
 # ───────────────────────── 1. 文件 ─────────────────────────
-st.markdown("<div class='nv-flabel'>TikTok List（和 ① 用同一批，勾上的都会算）</div>", unsafe_allow_html=True)
+st.markdown("<div class='nv-flabel'>TikTok List（和「库存核算」用同一批，勾上的都会算）</div>", unsafe_allow_html=True)
 more = st.file_uploader("今天还没传的 List 拖到这里（传过的不用再传）", type=["pdf"], accept_multiple_files=True, key="bd_files")
 for f in more or []:
     if R.identify_pdf(f.getvalue()) == "TikTok List":
@@ -48,10 +48,10 @@ for e in sorted(C.files_today("TikTok List"), key=lambda e: e["at"]):
     if st.checkbox(f"{e['name']}", value=True, key=f"bd_pdf_{e['md5']}", help=f"{e['at']:%H:%M} {e['who']} 传的"):
         chosen.append(e)
 if not chosen:
-    st.info("今天还没有 TikTok List。拖进上面的框，或者先在 TK 拣货单页传。")
+    st.info("今天还没有 TikTok List。拖进上面的框，或者先在「TikTok 拣货」页传。")
     stop_page()
 
-st.markdown("<div class='nv-flabel'>库存表（用 ① 算好的「核算后库存」）</div>", unsafe_allow_html=True)
+st.markdown("<div class='nv-flabel'>库存表（用「库存核算」算好的「核算后库存」）</div>", unsafe_allow_html=True)
 # 已经扣过 Bundle 的那份不能再当底（会扣两遍）→ 不列出来；只列 ① 的结果和 Lark 原始库存表
 cands = ([e for e in C.files_today("核算后库存") if not e["meta"].get("bundle")] + C.files_today("库存表"))
 up = st.file_uploader("或者传一份库存表 CSV", type=["csv"], key="bd_inv_up")
@@ -62,10 +62,11 @@ if up is not None:
         st.rerun()
     st.warning("这份不像库存表（要有「SKU编码」「当前库存」两列）。")
 if not cands:
-    st.info("先去 ① 库存扣减中心算一遍；或者在上面传 Lark 导出的库存表。")
+    st.info("先去「库存核算」算一遍；或者在上面传 Lark 导出的库存表。")
     stop_page()
 pick = st.selectbox("库存表", range(len(cands)), label_visibility="collapsed",
-                    format_func=lambda i: f"{'① 核算后库存' if cands[i]['kind'] == '核算后库存' else '库存表（Lark 原始）'}　{C.describe(cands[i])}")
+                    format_func=lambda i: f"{'核算后库存（库存核算算好的）' if cands[i]['kind'] == '核算后库存' else '库存表（Lark 原始）'}　{C.describe(cands[i])}")
+W.stale_guard(cands[pick], "bd_inv")   # 12-17：① 算好的库存过时了先拦一下
 if not C.run_button("开始核算 Bundle 库存"):
     stop_page()
 
@@ -75,14 +76,14 @@ inv_df = C._csv_df(base["raw"])
 
 nvr = Report("Bundle库存扣减")
 if inv_df is None or "SKU编码" not in inv_df.columns or "当前库存" not in inv_df.columns:
-    nvr.stop("这份库存表里没有 `SKU编码` 和 `当前库存` 两列", fix="从 Lark 产品库存表导出 CSV，或用 ① 算好的结果。")
+    nvr.stop("这份库存表里没有 `SKU编码` 和 `当前库存` 两列", fix="从 Lark 产品库存表导出 CSV，或用「库存核算」算好的结果。")
     with REPORT_SLOT:
         nvr.render()
     stop_page()
 if not from_step1:
-    nvr.check("用的是 Lark 原始库存表，不是 ① 算好的结果",
-              "结果里只含 Bundle 的扣减，没有 ① 的加减，所以<b>不会</b>自动交给 ② ③，也不能直接粘回 Lark。",
-              fix="先去 ① 库存扣减中心算完，再回来选「① 核算后库存」。")
+    nvr.check("用的是 Lark 原始库存表，不是「库存核算」算好的结果",
+              "结果里只含 Bundle 的扣减，没有「库存核算」的加减，所以<b>不会</b>自动交给 TikTok / Shopify 库存同步，也不能直接粘回 Lark。",
+              fix="先去「库存核算」算完，再回来选「核算后库存（库存核算算好的）」。")
 
 # ───────────────────────── 2. 读 List、扣 ─────────────────────────
 moves, orders, unknown, recon = [], [], [], []
@@ -151,8 +152,8 @@ else:
     nvr.done(f"Bundle 扣减完成：{n_orders} 个 bundle，共扣 {int(sdf['减扣数量'].sum())} 件，涉及 {len(sdf)} 个 SKU",
              "每个 bundle = 4 款同尺码指甲 + 1 款固定赠品；CHRISTMAS GIFT BOX 链接 = 4 款同尺码指甲（卸甲笔、圣诞礼盒在 B 链页扣）")
 if n_rand:
-    nvr.check(f"{n_rand} 个随机赠品还没扣库存", "顾客不能指定，送哪款由仓库挑。挑完后按平时的「其它出库」登记，由 ① 扣。",
-              fix="随机赠品算在 ① 的「其它出库扣减」里（登记款式 + 尺码），别在这页重复扣。", level="idle")
+    nvr.check(f"{n_rand} 个随机赠品还没扣库存", "顾客不能指定，送哪款由仓库挑。挑完后按平时的「其它出库」登记，由「库存核算」扣。",
+              fix="随机赠品算在「库存核算」的「其它出库扣减」里（登记款式 + 尺码），别在这页重复扣。", level="idle")
 
 # ───────────────────────── 3. 结果 ─────────────────────────
 # 含 Bundle 的库存：永远从 ① 的原始结果算（不会叠在已经扣过的那份上）；同样的输入只存一次
@@ -173,15 +174,15 @@ with pd.ExcelWriter(xls, engine="openpyxl") as w:
 
 with REPORT_SLOT:
     if not nvr.blocked and moves:
-        nvr.verdict = "算好了，可以粘回 Lark 库存表（代替 ① 那一列）" if from_step1 else "只算了 Bundle，不能直接粘回（见下面核对）"
+        nvr.verdict = "算好了，可以粘回 Lark 库存表（代替「库存核算」那一列）" if from_step1 else "只算了 Bundle，不能直接粘回（见下面核对）"
         with nvr.card():
             C.kpis([(f"{n_orders:,}", "个 bundle"), (f"{int(sdf['减扣数量'].sum()):,}", "件扣减"), (f"{len(sdf)}", "个 SKU 有变化"),
                     (f"{len(neg)}", "个 SKU 算完是负数", "bad" if len(neg) else "ok"),
                     (f"{n_rand}", "个随机赠品要另扣", "warn" if n_rand else "ok")])
             if from_step1:
                 C.action_card(f"把核算后库存粘回 Lark（{len(inv_df)} 行）",
-                              "这一列 = ① 的结果再扣 Bundle，和 ① 页面一键复制的那一列<b>是同一份</b>，粘哪边都行。"
-                              "<br>已经自动交给 ② ③。之后重新跑 ① 也没关系，程序会自动重新套上 Bundle。")
+                              "这一列 =「库存核算」的结果再扣 Bundle，和「库存核算」页一键复制的那一列<b>是同一份</b>，粘哪边都行。"
+                              "<br>已经自动交给 TikTok / Shopify 库存同步。之后重新跑「库存核算」也没关系，程序会自动重新套上 Bundle。")
                 b1, b2 = st.columns([1.2, 1.2], vertical_alignment="center")
                 with b1:
                     C.copy_button(col_text, f"复制核算后库存（{len(inv_df)} 行）", key="bd", primary=True)

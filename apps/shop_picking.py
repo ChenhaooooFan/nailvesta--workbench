@@ -276,7 +276,7 @@ C.hint("Labels PDF 不用传。规则：SKU 优先；slip 没写 SKU 时按款�
 if not (catalog_file and slip_file):
     stop_page()
 batch=O.batches("独立站 Slip",slip_file)
-if not C.run_button("生成独立站拣货单",批次=[(f.name,f.file_id) for f in batch]):
+if not C.run_button("生成 Shopify 拣货单",批次=[(f.name,f.file_id) for f in batch]):
     stop_page()
 
 try:

@@ -47,7 +47,7 @@ Y = T - timedelta(days=1)
 with c2:
     st.markdown(f"<div class='nv-dayline'>当天 <b>{T:%m/%d}</b>　·　前一天 <b>{Y:%m/%d}</b>（达人换货、深达水单按前一天）　·　只算 B 链商品，美甲不动</div>",
                 unsafe_allow_html=True)
-C.hint("取数规则和 ① 库存扣减中心一样：当天 = 后台订单 · 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
+C.hint("取数规则和「库存核算」一样：当天 = 后台订单 · 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
        "核算前库存用「当前库存」这一列（盘货库存那一列不看），盘完库请直接改 Lark 的「当前库存」。", fold=True)
 
 # ───────────────────────── 2. 文件 ─────────────────────────
@@ -55,7 +55,7 @@ f1, f2 = st.columns([1, 1.4], gap="medium")
 with f1:
     inv_file = C.file_input("B链库存表", "B 链库存表（Lark 导出 CSV）", key="bc_inv", types=["csv"])
 with f2:
-    more = st.file_uploader("其它文件（和 ① 用的是同一批，传过的不用再传）",
+    more = st.file_uploader("其它文件（和「库存核算」用的是同一批，传过的不用再传）",
                             type=["csv", "pdf"], accept_multiple_files=True, key="bc_files")
     unknown = []
     for f in more or []:
@@ -83,7 +83,7 @@ if pdf_cands:
         if st.checkbox(f"{e['kind']}　{e['name']}", value=True, key=f"bc_pdf_{e['md5']}",
                        help=f"{e['at']:%H:%M} {e['who']} 传的"):
             chosen.append(e)
-    C.hint("勾选要和 ① 库存扣减中心保持一致：同一批单只留一份，多批（CBT、USPS…）都勾上。", fold=False)
+    C.hint("勾选要和「库存核算」保持一致：同一批单只留一份，多批（CBT、USPS…）都勾上。", fold=False)
 
 if inv_file is None:
     stop_page()
@@ -140,7 +140,7 @@ tables = {k: (f"{v['fname']}（{v['at']:%H:%M} {v['who']}）", v["df"]) for k, v
 results, overview, missing = B.run(tables, T, Y, inv)
 if missing:
     nvr.check(f"这 {len(missing)} 张表没放进来 → 里面的 B 链商品完全没算", "、".join(missing),
-              fix="从 Lark 导出补上（和 ① 库存扣减中心用同一份）。")
+              fix="从 Lark 导出补上（和「库存核算」用同一份）。")
 
 # ───────────────────────── 4. 后台订单 ─────────────────────────
 tk, slips, seen = [], [], {}
@@ -164,7 +164,7 @@ if tk or slips:
         nvr.stop("后台订单 PDF 读不出来", f"{type(ex).__name__}: {ex}", fix="把这句话截图发给管程序的人。")
 else:
     nvr.check("没有放后台订单 PDF → TK / 独立站订单里的 B 链商品这次没扣",
-              fix="把当天的 TikTok List 和独立站 Slip 拖进来（和 ① 用同一批）。")
+              fix="把当天的 TikTok List 和独立站 Slip 拖进来（和「库存核算」用同一批）。")
 
 # ───────────────────────── 4a. 圣诞礼盒装 ─────────────────────────
 # 买了 Christmas bundle（Xmas A–D）任意 SKU 的订单：用圣诞礼盒装 + 放 1 支美甲精华笔 → 每单扣 1 个礼盒 + 1 支精华笔
@@ -313,8 +313,8 @@ with REPORT_SLOT:
                     (f"{len(marks)}", "条要去 Lark 标已处理", "warn" if len(marks) else "ok")])
             C.action_card(f"把核算后库存粘回 Lark 的 B 链库存表（{_last + 1} 行）",
                           "复制下面这一列，粘到「当前库存」列第一行，<b>顺序和 B 链库存表一致</b>。"
-                          + ("<br>已经自动交给 ② TK 后台库存上传，那一页会用它更新 B 链商品的 TikTok 库存。" if relay_ok else
-                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ②。" if T != la_today else "")))
+                          + ("<br>已经自动交给「TikTok 库存同步」，那一页会用它更新 B 链商品的 TikTok 库存。" if relay_ok else
+                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 TikTok 库存同步。" if T != la_today else "")))
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(col_text, f"复制核算后库存（{_last + 1} 行）", key="bc", primary=True)
@@ -323,7 +323,7 @@ with REPORT_SLOT:
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             _p = st.session_state.get("nv_pages", {})
             if relay_ok and "② TK 后台库存上传" in _p:
-                b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon=":material/arrow_forward:")
+                b3.page_link(_p["② TK 后台库存上传"], label="去 TikTok 库存同步", icon=":material/arrow_forward:")
             st.dataframe(view, hide_index=True, width="stretch", height=36 * (len(view) + 1) + 4)
             with st.expander("复制不了时，从这里手动复制这一列"):
                 st.code(col_text, language="text")

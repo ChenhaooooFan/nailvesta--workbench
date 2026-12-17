@@ -209,7 +209,7 @@ _n_tkl = sum(1 for e in chosen if e["kind"] == "TikTok List")
 #   几乎天天亮、还算进首页的「要核对」数，把真正的问题淹掉了。改成「不用管」里的普通信息；认不出的 Bundle 照旧红色。
 if _bo:
     nvr.done(f"Bundle：{sum(o['件数'] for o in _bo)} 个，已含在一键复制的这一列里",
-             "4 款指甲 + 固定赠品各扣 1，② ③ 用的也是这一份。明细去「Bundle 库存扣减」页看；随机赠品不扣，登记「其它出库」。")
+             "4 款指甲 + 固定赠品各扣 1，TikTok / Shopify 库存同步用的也是这一份。明细去「Bundle 库存扣减」页看；随机赠品不扣，登记「其它出库」。")
 elif not _bu:
     nvr.info("今天的 TikTok List 里没有 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic / CHRISTMAS GIFT BOX）。"
              "如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
@@ -233,7 +233,7 @@ if relay_ok:
     _out = inv_df.copy()
     _out["当前库存"] = ["" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"]]
     _base = C.put_file("核算后库存", f"①核算后库存_{T:%m%d}.csv", _out.to_csv(index=False).encode("utf-8-sig"),
-                       source="① 算好的")
+                       source="库存核算算好的")
 
 _col_text = "\n".join("" if pd.isna(v) else str(int(v)) for v in inv_out["核算后"])
 _n_bundle = sum(o["件数"] for o in _bo)
@@ -269,16 +269,16 @@ with REPORT_SLOT:
             C.action_card(f"把核算后库存粘回 Lark（{len(inv_out)} 行）",
                           "复制下面这一列，粘到 Lark 库存表的「当前库存」列第一行，<b>顺序和库存表一致</b>。"
                           + (f"<br>今天有 <b>{_n_bundle} 个 Bundle</b>，这一列已经<b>含 Bundle 的扣减</b>（明细在「Bundle 库存扣减」页）。" if _n_bundle else "")
-                          + ("<br>已经自动交给 ② TK 后台库存上传、③ 独立站库存上传，那两页直接用，不用再导出库存表。"
+                          + ("<br>已经自动交给「TikTok 库存同步」和「Shopify 库存同步」，那两页直接用，不用再导出库存表。"
                              if relay_ok else
-                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 ② ③。" if T != la_today else "")))
+                             ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 TikTok / Shopify 库存同步。" if T != la_today else "")))
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(_col_text, f"复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)
             _xlsx_slot = b2.empty()
             _p = st.session_state.get("nv_pages", {})
             if relay_ok and "② TK 后台库存上传" in _p:
-                b3.page_link(_p["② TK 后台库存上传"], label="去 ② TK 后台库存上传", icon=":material/arrow_forward:")
+                b3.page_link(_p["② TK 后台库存上传"], label="去 TikTok 库存同步", icon=":material/arrow_forward:")
             with st.expander(f"查看这一列（{len(inv_out)} 行，复制不了时用右上角图标手动复制）"):
                 st.code(_col_text, language="text", height=280)
             st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)

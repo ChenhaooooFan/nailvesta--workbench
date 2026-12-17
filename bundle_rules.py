@@ -362,7 +362,7 @@ def apply_to_inventory(inv_df, moves: List[dict]):
     return inv, summary
 
 
-def relay(C, base: dict, moves: List[dict], source: str = "① + Bundle 算好的"):
+def relay(C, base: dict, moves: List[dict], source: str = "库存核算 + Bundle 算好的"):
     """把「① 的原始结果 + bundle 扣减」存成含 Bundle 的核算后库存。同样的输入只存一次。返回 (新文件的 entry 或 None, 汇总, 说明)。"""
     inv_df = C._csv_df(base["raw"])
     if inv_df is None or "SKU编码" not in inv_df.columns or "当前库存" not in inv_df.columns:
@@ -389,7 +389,7 @@ def auto_sync(C):
         return
     moves, _, _ = moves_from_lists(lists)
     if moves:
-        relay(C, base, moves, source="① + Bundle 自动算好的")
+        relay(C, base, moves, source="库存核算 + Bundle 自动算好的")
 
 
 # ───────────────────────── 12-11：圣诞礼盒装（Christmas bundle 专用）─────────────────────────

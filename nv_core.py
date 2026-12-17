@@ -73,7 +73,7 @@ FILE_KINDS = {
     "其它出库扣减": dict(short="其它出库表", how="Lark 其它出库扣减 → 导出 CSV", users=["① 库存扣减中心"]),
     "未发出包裹信息记录表": dict(short="未发出包裹表", how="Lark 未发出包裹信息记录表 → 导出 CSV", users=["① 库存扣减中心"]),
     "退货入库明细": dict(short="退货入库表", how="Lark 退货入库明细 → 导出 CSV", users=["① 库存扣减中心"]),
-    "核算后库存": dict(short="① 核算后库存", how="① 库存扣减中心算完自动生成，不用传",
+    "核算后库存": dict(short="核算后库存", how="「库存核算」算完自动生成，不用传",
                   users=["② TK 后台库存上传", "③ 独立站库存上传"]),
     "TikTok 库存模板": dict(short="TikTok 批量编辑模板", how="TikTok 后台 → 商品 → 批量编辑 → 下载模板（xlsx）",
                         users=["② TK 后台库存上传"]),
@@ -104,16 +104,16 @@ PAGE_META = {
                                  tools=["水单", "深达水单BeeShip", "拣货单&发货单"],
                                  makes="BeeShip 模板 → 拣货单 CSV + 发货单 PDF",
                                  tip="第二步要用填好 Tracking 的表：打完 label 后重新导出一次再传。"),
-    "① 库存扣减中心": dict(section="库存", needs=["库存表", "TikTok List", "独立站 Slip", "B4G1", "新普通水单", "深度达人单",
+    "① 库存扣减中心": dict(section="库存", needs=["库存表", "TikTok List|独立站 Slip", "B4G1", "新普通水单", "深度达人单",
                                            "达人换货统计表", "其它出库扣减", "未发出包裹信息记录表", "退货入库明细"],
-                      tools=["库存扣减中心"], makes="核算后库存（自动交给 ② ③）",
+                      tools=["库存扣减中心"], makes="核算后库存（自动交给 TikTok / Shopify 库存同步）",
                       tip="打包全部完成后再做。B4 表要用打包后重新导出的（要有「已打包」状态）。"),
-    "B 链库存扣减": dict(section="库存", needs=["B链库存表", "TikTok List", "独立站 Slip", "B4G1", "新普通水单", "深度达人单",
+    "B 链库存扣减": dict(section="库存", needs=["B链库存表", "TikTok List|独立站 Slip", "B4G1", "新普通水单", "深度达人单",
                                          "达人换货统计表", "其它出库扣减", "未发出包裹信息记录表", "退货入库明细"],
-                    tools=["B链库存扣减"], makes="B 链核算后库存（自动交给 ②）",
-                    tip="和 ① 用同一批文件，只多传一份 B 链库存表。"),
+                    tools=["B链库存扣减"], makes="B 链核算后库存（自动交给 TikTok 库存同步）",
+                    tip="和「库存核算」用同一批文件，只多传一份 B 链库存表。"),
     "Bundle 库存扣减": dict(section="Bundle 链接（限时）", needs=["核算后库存|库存表", "TikTok List"], tools=["Bundle库存扣减"],
-                       makes="核算后库存（① 的结果再扣 Bundle，自动交给 ② ③）",
+                       makes="核算后库存（「库存核算」的结果再扣 Bundle，自动交给 TikTok / Shopify 库存同步）",
                        tip="库存核算已包含选中的 Bundle。此页用于单独核对明细，请勿手动重复扣减。"),
     "② TK 后台库存上传": dict(section="库存", needs=["核算后库存|库存表", "B链核算后库存|B链库存表", "TikTok 库存模板"],
                         tools=["TK库存上传"], makes="TikTok 模板的库存列（美甲 + B 链）"),
@@ -372,13 +372,12 @@ hr {border-color:var(--nv-line2) !important;}
 NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/format_list_bulleted:", "B4 赠品标注": ":material/redeem:",
             "达人换货标注": ":material/swap_horiz:",
             "独立站拣货单": ":material/shopping_bag:", "水单": ":material/water_drop:", "① 库存扣减中心": ":material/inventory_2:",
-            "B 链库存扣减": ":material/home_repair_service:", "Bundle 库存扣减": ":material/redeem:", "② TK 后台库存上传": ":material/cloud_upload:",
+            "B 链库存扣减": ":material/handyman:", "Bundle 库存扣减": ":material/package_2:", "② TK 后台库存上传": ":material/sync:",
             "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:", "链接排序": ":material/sort:", "促销巡检": ":material/sell:",
             "运行记录": ":material/history:", "设置": ":material/settings:"}
-NAV_ICON.update({"文件中心":":material/folder_open:", "异常中心":":material/rule:",
+NAV_ICON.update({"文件中心":":material/folder_open:", "异常中心":":material/report:",
                  "交接班":":material/assignment_ind:", "商品资料库":":material/category:",
-                 "库存概览":":material/stacked_bar_chart:"})
-NAV_GROUPS = [("订单履约", STEP_ORDER[:5]), ("库存", STEP_ORDER[5:])]
+                 "库存概览":":material/monitoring:"})
 
 
 def esc(text) -> str:
@@ -470,8 +469,8 @@ def file_strip(rows, title="这次用到的文件"):
     chips = [f"<span class='nv-fc miss'>缺　{esc(r['表'])}</span>" for r in miss]
     chips += [f"<span class='nv-fc ok' title='{esc(r.get('文件', ''))}'>{esc(r['表'])}<i>{esc(r.get('时间', ''))}</i></span>" for r in have]
     tone = "ok" if not miss else "warn"
-    head = (f"<span class='nv-pill {tone}'>{len(have)} / {len(rows)} 份</span>"
-            + ("全部齐了" if not miss else f"还缺 {len(miss)} 份（没有的话那部分就没算）"))
+    head = (f"<span class='nv-pill {tone}'>{len(have)} / {len(rows)} 项</span>"
+            + ("全部齐了" if not miss else f"还缺 {len(miss)} 项（没有的话那部分就没算）"))
     st.markdown(f"<div class='nv-fs'><div class='nv-fsh'><b>{esc(title)}</b>{head}</div><div class='nv-fcs'>{''.join(chips)}</div></div>",
                 unsafe_allow_html=True)
 
@@ -492,13 +491,80 @@ def lark_token():
     tok = st.session_state.get("nv_lark")
     if not tok:
         return None
+    sid = st.session_state.get("nv_sid")
+    rec = _remembered().get(sid) if sid else None
+    if rec and rec["tok"].get("expires_at", 0) > tok.get("expires_at", 0):
+        tok = rec["tok"]            # 同一浏览器别的标签页已经续过登录了，用续过的那份
     try:
         tok = nv_lark.refresh(tok)
         st.session_state["nv_lark"] = tok
+        if rec:
+            rec["tok"] = tok
         return tok
     except Exception:  # noqa: BLE001
         st.session_state.pop("nv_lark", None)
+        forget_login()
         return None
+
+
+# 12-17：记住登录。以前登录只记在当前标签页，一刷新就要重新点「用 Lark 登录」。
+# 现在登录成功后给浏览器发一个随机编号（cookie，只是编号，不含 Lark 的 token），
+# 服务器记住「编号 → 谁的登录」；刷新页面时凭编号认回来。最多记 7 天；点「退出」或服务器重启就失效。
+REMEMBER_DAYS = 7
+REMEMBER_COOKIE = "nv_sid"
+
+
+@st.cache_resource
+def _remembered():
+    return {}
+
+
+def remember_login(tok):
+    import secrets
+    import time
+    store = _remembered()
+    now = time.time()
+    for k in [k for k, v in list(store.items()) if v["exp"] < now]:
+        store.pop(k, None)
+    sid = secrets.token_urlsafe(24)
+    exp = now + REMEMBER_DAYS * 86400
+    if not tok.get("refresh_token"):          # 没有 refresh_token 续不了，记到 token 过期为止
+        exp = min(exp, tok.get("expires_at", now) + 120)
+    store[sid] = {"tok": tok, "exp": exp}
+    st.session_state["nv_sid"] = sid
+    st.session_state["nv_cookie_out"] = (sid, int(exp - now))
+
+
+def restore_login():
+    """这个标签页还没登录、但浏览器带着之前的编号 → 认回来。"""
+    import time
+    if st.session_state.get("nv_lark"):
+        return
+    try:
+        sid = st.context.cookies.get(REMEMBER_COOKIE)
+    except Exception:  # noqa: BLE001
+        sid = None
+    rec = _remembered().get(sid) if sid else None
+    if rec and rec["exp"] > time.time():
+        st.session_state["nv_lark"] = rec["tok"]
+        st.session_state["nv_sid"] = sid
+
+
+def forget_login():
+    sid = st.session_state.pop("nv_sid", None)
+    if sid:
+        _remembered().pop(sid, None)
+        st.session_state["nv_cookie_out"] = ("", 0)
+
+
+def write_login_cookie():
+    """登录 / 退出之后，把编号写进（或清出）浏览器。"""
+    out = st.session_state.pop("nv_cookie_out", None)
+    if out is None:
+        return
+    sid, age = out
+    st.html(f"<script>document.cookie='{REMEMBER_COOKIE}={sid}; Max-Age={age}; Path=/; SameSite=Lax'"
+            "+(location.protocol==='https:'?'; Secure':'');</script>", unsafe_allow_javascript=True)
 
 
 # ───────────────────────── 共享存储 ─────────────────────────
@@ -744,7 +810,8 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
     for k in kinds:
         users += [u for u in FILE_KINDS.get(k, {}).get("users", []) if u not in users]
     here = st.session_state.get("nv_page_title", "")
-    others = [u for u in users if u != here]
+    import workflow as W
+    others = [W.name(u) for u in users if u != here]      # 12-17：用左栏上的新名字
     opt = " <span style='font-weight:400;color:#7B6A70'>（可选）</span>" if optional else ""
     st.markdown(f"<div class='nv-flabel'>{label}{opt}</div>", unsafe_allow_html=True)
     UP = "传一份新的…"
@@ -762,9 +829,9 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
             k = cands[pick]["kind"]
             msg = f"已选用今天的文件，点击运行按钮后处理。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
             if k == "核算后库存":
-                msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
+                msg = "用「库存核算」算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
                 if cands[pick]["meta"].get("bundle"):
-                    msg = "用 ① 算好的结果，<b>已经扣过 Bundle</b>（① 页一键复制的就是这一份）。"
+                    msg = "用「库存核算」算好的结果，<b>已经扣过 Bundle</b>（「库存核算」页一键复制的就是这一份）。"
             if k == "B链核算后库存":
                 msg = "用「B 链库存扣减」刚算好的结果。<b>记得也把它粘回 Lark 的 B 链库存表</b>。"
             hint(msg)
@@ -808,7 +875,10 @@ def needs_status(title):
         alts = need.split("|")
         e = next((latest(a) for a in alts if latest(a)), None)
         k = e["kind"] if e else alts[-1]
-        out.append((FILE_KINDS.get(k, {}).get("short", k), e, FILE_KINDS.get(alts[-1], {}).get("how", "")))
+        nm = FILE_KINDS.get(k, {}).get("short", k)
+        if not e and len(alts) > 1 and not any(a.endswith("核算后库存") for a in alts):
+            nm = " / ".join(FILE_KINDS.get(a, {}).get("short", a) for a in alts)   # 12-17：二选一的写成「A / B」
+        out.append((nm, e, FILE_KINDS.get(alts[-1], {}).get("how", "")))
     return out
 
 
@@ -822,17 +892,32 @@ def sidebar(pages, current):
         ("商品与营销",["商品资料库","新款拣货程序更新","链接排序","促销巡检"]),
         ("团队",["运行记录","交接班","设置"])]
     with st.sidebar:
-        for group,titles in groups:
-            with st.expander(group,expanded=group=="工作空间" or current in titles or current=="今日工作台"):
-                for title in titles:
-                    if title in pages:
-                        st.page_link(pages[title],label=W.name(title),icon=NAV_ICON.get(title))
+        with st.container(key="nvnav_groups"):
+            for group,titles in groups:
+                with st.expander(group,expanded=group=="工作空间" or current in titles or current=="今日工作台"):
+                    for title in titles:
+                        if title not in pages:
+                            continue
+                        # 当前页包一层带 key 的容器，好让 CSS 画出选中底色（Streamlit 不给侧栏链接加 aria-current）
+                        if title==current:
+                            with st.container(key="nvnav_on"):
+                                st.page_link(pages[title],label=W.name(title),icon=NAV_ICON.get(title))
+                        else:
+                            st.page_link(pages[title],label=W.name(title),icon=NAV_ICON.get(title))
         import archive
         pending=sum(1 for f in archive.entries(today()) if f["state"] not in ("已写入云端","已从云端校验"))
-        if pending:
-            st.caption(f"{pending} 份文件未确认云端备份 · 查看文件中心")
-        if _store().get("failures"):
-            st.warning("有文件未恢复，请到文件中心重试。")
+        failed=_store().get("failures")
+        if pending or failed:
+            # 提醒单独放在导航下面的小卡片里，不和页面链接挤在一起；点一下直接去文件中心
+            with st.container(key="nvnav_alert"):
+                if pending and "文件中心" in pages:
+                    st.page_link(pages["文件中心"],label=f"{pending} 份文件未确认云端备份",icon=":material/cloud_off:")
+                elif pending:
+                    st.caption(f"{pending} 份文件未确认云端备份 · 查看文件中心")
+                if failed:
+                    st.warning("有文件未恢复，请到文件中心重试。")
+        # 导航和下面的「登录 / 你的名字」之间画一条细线隔开
+        st.markdown("<div class='nv-sdiv'></div>", unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -864,24 +949,6 @@ def version_footer():
 
 
 # ───────────────────────── 页头 ─────────────────────────
-def _panel_head(title, close_for, extra=""):
-    return (f"<div class='nv-ph'>{title}" + (f"<span class='nv-s'>{extra}</span>" if extra else "")
-            + f"<span class='sp'></span><label class='nv-x' for='{close_for}' title='收起'>{mi('close')}</label></div>")
-
-
-def _status_pill(title):
-    """页头右上角的状态标签：今天这一步做没做、有没有问题。"""
-    e = step_state(title) if title in STEP_ORDER else None
-    if not e:
-        return "<span class='nv-pill idle'>今天还没做</span>" if title in STEP_ORDER else ""
-    hm = f"{e['ts'][11:16]} · {esc(e['who'])}"
-    if e["status"] == "bad":
-        return f"<span class='nv-pill bad'>结果不能直接用 · {hm}</span>"
-    if e["status"] == "warn":
-        return f"<span class='nv-pill warn'>{e.get('n_check') or ''} 项要核对 · {hm}</span>"
-    return f"<span class='nv-pill ok'>已完成 · {hm}</span>"
-
-
 def page_header(title, pages):
     """每个程序页最上面：小字（第几步）+ 标题 + 右上角两个图标开关（文件 / 说明）。
     右边的两栏在这里建好：文件栏是 Streamlit 容器（file_input 的选择框会放进去），说明栏是纯 HTML。"""
@@ -899,17 +966,13 @@ def page_header(title, pages):
     return_slot = st.container()
     needs=needs_status(title)
     ready=sum(e is not None for _,e,_ in needs)
-    with st.expander(f"文件与使用说明　·　已找到 {ready} / {len(needs)} 类", expanded=False):
+    with st.expander(f"文件与使用说明　·　已找到 {ready} / {len(needs)} 项", expanded=False):
         if meta.get("tip"):
             st.info(meta["tip"])
         st.dataframe([{"需要的文件":n, "今日最新":e["name"] if e else "未上传", "来源":how}
                       for n,e,how in needs], hide_index=True,width="stretch")
     sec("准备数据")
     return return_slot
-
-
-def fill_status_pill(title):
-    pass
 
 
 def simple_header(title, crumb="", sub=""):

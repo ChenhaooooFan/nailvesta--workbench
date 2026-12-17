@@ -176,3 +176,39 @@ def result_files(run):
             if f["name"]=="TikTok_预期库存.csv" or (f["name"].startswith("shopify_inventory_import_") and "On hand (new)" in run.get("params",{}).get("写入",[])):
                 import reconcile
                 reconcile.panel(f,f["name"].startswith("shopify"))
+
+
+# 12-17：② ③ 和 Bundle 页用的是 ① / B 链页「算好的」库存。① 算完之后文件又变了、或者后来那次没算成，
+# 这几页以前照样默默用旧的那份。现在先拦一下：红条说明，勾上「仍用这份」才往下走。只提醒，不改计算。
+_UPSTREAM = {"核算后库存": "① 库存扣减中心", "B链核算后库存": "B 链库存扣减"}
+
+
+def stale_reason(entry):
+    """这份「算好的库存」是不是已经过时了：过时返回一句原因，没问题返回空字符串。"""
+    title = _UPSTREAM.get((entry or {}).get("kind"))
+    if not title:
+        return ""
+    run = C.step_state(title)
+    if not run:
+        return ""
+    page = name(title)
+    if run.get("inputs") is not None and run["inputs"] != signature(title):
+        return (f"「{page}」算完之后（{run['ts'][11:16]}），今天的文件又有变化（加了、换了或删了文件），"
+                f"这份 {entry['at']:%H:%M} 的结果没包含后来的变化。")
+    if run["status"] == "bad" and entry["at"].isoformat(timespec="seconds") < run["ts"]:
+        return (f"「{page}」最近一次（{run['ts'][11:16]} {run.get('who', '')}）没算成，"
+                f"这里用的还是更早 {entry['at']:%H:%M} 的结果。")
+    return ""
+
+
+def stale_guard(entry, key):
+    """在页面上画红条 + 确认框；没勾就停在这里（不出运行按钮）。"""
+    why = stale_reason(entry)
+    if not why:
+        return
+    title = _UPSTREAM[entry["kind"]]
+    st.error(f"**这份库存可能已经过时**　{why}　建议先回「{name(title)}」重新算一遍，再回来。", icon=":material/error:")
+    if title in st.session_state.get("nv_pages", {}):
+        st.page_link(st.session_state.nv_pages[title], label=f"去「{name(title)}」重新算", icon=":material/arrow_forward:")
+    if not st.checkbox("我确认仍用这份（比如后来换的文件不影响库存）", key=f"{key}_stale_{entry['md5'][:8]}"):
+        stop_page()

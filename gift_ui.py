@@ -13,8 +13,9 @@ import nv_core as C
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps", "NotoSansSC-Regular.ttf")
 
 
-def inputs():
-    """在页面上画：订单表上传框（可选）+ 活动设置。返回 (订单表文件列表, Campaign)。"""
+def inputs(order_slot=None):
+    """在页面上画：订单表上传框（可选）+ 活动设置。返回 (订单表文件列表, Campaign)。
+    order_slot：订单表上传框放在哪（B4 页传一列进来，和产品图册并排）；不传就接着往下画。"""
     import workflow as W
     import archive
     from datetime import date
@@ -23,9 +24,13 @@ def inputs():
     if rule:
         cfg=rule["data"]
         d=G.Campaign(start=date.fromisoformat(cfg["start"]),end=date.fromisoformat(cfg["end"]),threshold=Decimal(str(cfg["amount"])))
-    ord_file = C.file_input("TikTok 订单表", "TikTok 订单导出表（满额送笔用；不在活动期可以不传）", key="gp_orders",
-                            types=["csv", "xlsx"], optional=True)
-    with st.expander(f"满额赠品设置：{d.describe()}", expanded=False):
+    with (order_slot if order_slot is not None else st.container()):
+        ord_file = C.file_input("TikTok 订单表", "TikTok 订单导出表（满额送笔用；不在活动期可以不传）", key="gp_orders",
+                                types=["csv", "xlsx"], optional=True)
+    # 12-17：活动已经结束 / 还没开始，标题上写明，免得以为还在进行（判定照旧按日期，不受这句影响）
+    _today = C.now_la().date()
+    _when = "（已结束，下次活动记得改日期）" if d.end < _today else "（还没开始）" if d.start > _today else ""
+    with st.expander(f"满额赠品设置：{d.describe()}{_when}", expanded=False):
         c1, c2, c3, c4 = st.columns(4)
         start = c1.date_input("开始（含）", d.start, key="gp_start")
         end = c2.date_input("结束（含）", d.end, key="gp_end")

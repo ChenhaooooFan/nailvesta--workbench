@@ -80,8 +80,11 @@ FIXED_RETURN_FIELDS = {
     "收件人邮编*": SENDER_INFO["zip"],
 }
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-# 深达客户单号「谁用了哪个尾号」的记录（服务器重新部署后会清空，规则见 kol_numbers.py）
+# 深达客户单号「谁用了哪个尾号」的记录（规则见 kol_numbers.py）
+# 12-17：本机这份重新部署后会清空，所以每次给了新号也在 Lark 数据存档（设置表）另存一份当天的记录，
+#        本机没有时从 Lark 读回来。号码怎么排的规则没改。
 KOL_LEDGER = os.path.join(nv_lark.DATA_DIR, "kol_numbers.json")
+_KOL_RESTORED = {"done": False}
 
 # 需要强制按文本读取的列（防止长数字被读成 float 丢精度）
 TEXT_COLUMNS = [
@@ -995,7 +998,47 @@ def kol_customer_numbers(orders: pd.DataFrame, date_str: str, all_dates=()) -> d
     """给这一天的深达单生成客户单号（规则见 kol_numbers.py）。返回的 numbers 和 orders 一行对一行。"""
     keys = KN.unique_keys([KN.order_key(_clean_str(r.get("Handle")), _get_kol_name(r))
                            for _, r in orders.iterrows()])
-    return KN.assign_and_save(KOL_LEDGER, date_str, keys, other_dates=all_dates)
+    _kol_ledger_restore()
+    res = KN.assign_and_save(KOL_LEDGER, date_str, keys, other_dates=all_dates)
+    _kol_ledger_backup(res)
+    return res
+
+
+def _kol_ledger_restore():
+    """本机的尾号记录在服务器重启后是空的：第一次用时从 Lark 数据存档读回来（每次开机只读一次）。
+    哪天的记录本机没有、或者 Lark 上那份记的单更多，就用 Lark 上的。读不到就照旧只用本机的。"""
+    if _KOL_RESTORED["done"]:
+        return
+    _KOL_RESTORED["done"] = True
+    try:
+        import nv_store
+        if not nv_store.enabled():
+            return
+        remote = {k.split(":", 1)[1]: v for k, v in nv_store.load_settings().items()
+                  if k.startswith("kol_numbers:") and isinstance(v, dict)}
+        if not remote:
+            return
+        with KN._lock:
+            local = KN.load(KOL_LEDGER)
+            changed = False
+            for d8, e in remote.items():
+                if d8 not in local or len(e.get("seq", {})) > len(local[d8].get("seq", {})):
+                    local[d8] = {"nonce": int(e.get("nonce", 0)), "seq": dict(e.get("seq", {}))}
+                    changed = True
+            if changed:
+                KN._save(KOL_LEDGER, local)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _kol_ledger_backup(res: dict):
+    """这次给了新号（或者前缀换过），就把这一天的记录另存到 Lark。"""
+    try:
+        import nv_store
+        if res.get("saved") and res.get("new") and nv_store.enabled():
+            nv_store.save_setting("kol_numbers:" + res["date"], {"nonce": res["nonce"], "seq": res["seq"]})
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def kol_mapping_df(orders: pd.DataFrame, numbers: list) -> pd.DataFrame:

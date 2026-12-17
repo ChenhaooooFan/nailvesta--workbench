@@ -40,8 +40,12 @@ if "code" in qp and "state" in qp:
         try:
             st.session_state["nv_lark"] = nv_lark.exchange_code(code)
             st.session_state.pop("nv_login_err", None)
+            C.remember_login(st.session_state["nv_lark"])     # 12-17：刷新页面不用再登录
         except Exception as e:  # noqa: BLE001
             st.session_state["nv_login_err"] = f"登录失败：{e}"
+
+if nv_lark.configured():
+    C.restore_login()
 
 # ───────────────────────── 页面 ─────────────────────────
 P = lambda path, title, slug: st.Page(path, title=title, icon=C.NAV_ICON.get(title), url_path=slug)  # noqa: E731
@@ -95,6 +99,7 @@ def _sidebar_and_status():
                         unsafe_allow_html=True)
             if c2.button("退出", key="nv_logout"):
                 st.session_state.pop("nv_lark", None)
+                C.forget_login()
                 st.rerun()
         elif nv_lark.configured():
             # 每个浏览器会话只发一个 state，过期（15 分钟）的顺手清掉，
@@ -119,8 +124,8 @@ def _sidebar_and_status():
         if st.session_state.get("nv_login_err"):
             st.error(st.session_state["nv_login_err"])
     C.version_footer()
+    C.write_login_cookie()
 
-    C.fill_status_pill(nav.title)
 
 
 

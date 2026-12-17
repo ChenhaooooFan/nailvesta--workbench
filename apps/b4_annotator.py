@@ -166,16 +166,19 @@ def short_id(oid: str) -> str:
     return "…" + oid[-6:] if len(oid) > 6 else oid
 
 
-col1 = col2 = st.container()   # 12-06：不分列了
+# 12-17：4 个文件框两两并排（必传的一行、可选的一行），不用往下翻一屏才看到运行按钮；规则说明挪到最下面
+col1, col2 = st.columns(2, gap="medium")
 with col1:
     pdf_file = C.file_input("TikTok Slip", "TikTok Packing Slip PDF", key="b4_pdf", types=["pdf"])
 with col2:
     csv_file = C.file_input("B4G1", "B4 表（Lark 导出 CSV）", key="b4_csv", types=["csv"])
-C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
+col3, col4 = st.columns(2, gap="medium")
 # 12-10：Bundle 固定赠品要写库位 → 读产品图册（和 TK 拣货单用同一份；今天传过就自动带过来）
-catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
+with col3:
+    catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
 import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加；12-10 起标签跟其它赠品放在同一块里）
-gift_files, gift_camp = gift_ui.inputs()
+gift_files, gift_camp = gift_ui.inputs(order_slot=col4)
+C.hint("喷黄规则：<b>Tracking 后四位 + 顾客 Handle + Order ID 三项全对</b>才喷黄；对不上的不喷，slip 上贴橙色「未喷黄·请核对」，并列进核对清单。")
 
 if not (pdf_file and csv_file):
     stop_page()
@@ -592,7 +595,7 @@ if bundle_orders or bundle_noid:
                   fix="从 Lark 产品图册重新导出 CSV（要有 SKU、库位 两列）。")
     elif bundle_locs is None:
         nvr.check("Bundle 固定赠品的库位没写：没有传产品图册", "slip 上的固定赠品库位写的是「（没传图册，库位未知）」。", level="bad",
-                  fix="把产品图册 CSV 传进来（TK 拣货单那份也行）后重新生成。")
+                  fix="把产品图册 CSV 传进来（TikTok 拣货那份也行）后重新生成。")
     elif _bad:
         nvr.check("Bundle 固定赠品在图册里没有库位", "；".join(f"{n}：{t}" for n, t in sorted(set(_bad))), level="bad",
                   fix="去 Lark 产品图册补上这几款的库位，重新导出后再生成；或者手写库位。")

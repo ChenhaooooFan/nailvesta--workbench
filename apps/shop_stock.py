@@ -510,9 +510,10 @@ with st.expander("匹配和写入规则", expanded=False):
 
 col1 = col2 = st.container()   # 12-06：不分列了
 with col1:
-    real_file = C.file_input(["核算后库存", "库存表"], "库存（优先用 ① 算好的）", key="real_inventory_file", types=["csv"])
+    real_file = C.file_input(["核算后库存", "库存表"], "库存（优先用「库存核算」算好的）", key="real_inventory_file", types=["csv"])
 with col2:
     shopify_file = C.file_input("Shopify 库存导出", "Shopify 导出的 Inventory CSV", key="shopify_file", types=["csv"])
+W.stale_guard(getattr(real_file, "entry", None), "real_inventory_file")   # 12-17：算好的库存过时了先拦一下
 
 if real_file and shopify_file:
     try:

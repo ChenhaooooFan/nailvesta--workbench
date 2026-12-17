@@ -74,14 +74,14 @@ if ded:
     for md5, m in pick.items():
         if md5 not in ded:
             alerts.append(("warn", "要核对", f"「{m['文件']}」拣过货，但库存扣减没算它",
-                           "这批单发出去了却没扣库存。去 ① 库存扣减中心把它勾上重算。", "① 库存扣减中心"))
+                           "这批单发出去了却没扣库存。去「库存核算」把它勾上重算。", "① 库存扣减中心"))
         elif m.get("件数") and ded[md5].get("件数") and int(m["件数"]) != int(ded[md5]["件数"]):
             alerts.append(("bad", "一定要改", f"「{m['文件']}」拣货 {m['件数']} 件，库存扣减算了 {ded[md5]['件数']} 件",
                            "同一份 List 两边件数不一样，先查清楚再粘回库存。", "① 库存扣减中心"))
     for md5, m in shop.items():
         if md5 not in ded:
-            alerts.append(("warn", "要核对", f"「{m['文件']}」出过独立站拣货单，但库存扣减没算它",
-                           "去 ① 库存扣减中心把它勾上重算。", "① 库存扣减中心"))
+            alerts.append(("warn", "要核对", f"「{m['文件']}」出过 Shopify 拣货单，但库存核算没算它",
+                           "去「库存核算」把它勾上重算。", "① 库存扣减中心"))
     for md5, m in ded.items():
         if md5 not in pick and md5 not in shop:
             alerts.append(("idle", "提醒", f"「{m['文件']}」扣了库存，但今天没用它出过拣货单",
@@ -93,16 +93,16 @@ if special:
     results, overview, missing = special
     todo = [f"{o['来源']} {o['取到几条']} 条" for o in overview if o.get("取到几条")]
     if todo and not step_state("① 库存扣减中心"):
-        alerts.append(("idle", "提醒", "今天的特殊订单已经能算了", "、".join(todo) + "。打包完成后去 ① 库存扣减中心。", "① 库存扣减中心"))
+        alerts.append(("idle", "提醒", "今天的特殊订单已经能算了", "、".join(todo) + "。打包完成后去「库存核算」。", "① 库存扣减中心"))
     marks = sum(len(r.marks) for r in results)
     if marks:
-        alerts.append(("idle", "提醒", f"算完后要去 Lark 标记已处理：{marks} 条", "库存扣减中心里有逐条清单，不标的话下次会被重复算。",
+        alerts.append(("idle", "提醒", f"算完后要去 Lark 标记已处理：{marks} 条", "「库存核算」页里有逐条清单，不标的话下次会被重复算。",
                        "① 库存扣减中心"))
 relay = C.latest("核算后库存")
 if relay and step_state("① 库存扣减中心"):
     for t in ["② TK 后台库存上传", "③ 独立站库存上传"]:
         if not step_state(t):
-            alerts.append(("idle", "提醒", f"① 已算好库存（{relay['at']:%H:%M}），{t[2:]} 还没做", "那一页会直接用 ① 的结果，不用再导出库存表。", t))
+            alerts.append(("idle", "提醒", f"「库存核算」已算好库存（{relay['at']:%H:%M}），「{W.name(t)}」还没做", "那一页会直接用「库存核算」的结果，不用再导出库存表。", t))
 alerts.sort(key=lambda a: ("bad", "warn", "idle", "ok").index(a[0]))
 
 probs = pd.DataFrame([p for r in special[0] for p in r.problems]) if special else pd.DataFrame()
