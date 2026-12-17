@@ -1,34 +1,25 @@
-# 运行记录：全员共享；另存在 Lark「NailVesta 中台工作台 · 数据存档」，重启 / 重新部署不会丢
-from datetime import timedelta
-
 import streamlit as st
-
+from nv_core import stop_page
 import nv_core as C
-
-C.simple_header("运行记录", "其它")
-st.caption("每个程序跑完、出汇报栏时自动记一笔：谁、几点、跑了哪个、结果。同一个工作台链接，大家看到的是同一份。")
-now = C.now_la()
-days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(14)]
-c1, c2 = st.columns([1, 2])
-day = c1.selectbox("哪天（洛杉矶时间）", days, format_func=lambda d: d[5:].replace("-", "/") + ("（今天）" if d == days[0] else ""))
-entries = C.runlog(day)
-tools = sorted({e["tool"] for e in entries})
-pick = c2.multiselect("只看这些程序", tools)
-if pick:
-    entries = [e for e in entries if e["tool"] in pick]
+import workflow as W
+C.simple_header("运行历史","团队","查看该次使用的版本、参数和可下载结果")
+day=st.date_input("日期",C.now_la().date(),max_value=C.now_la().date()).isoformat()
+entries=C.runlog(day)
+tools=st.multiselect("程序",sorted({e["tool"] for e in entries}))
+entries=[e for e in reversed(entries) if not tools or e["tool"] in tools]
 if not entries:
-    st.info("这天还没有运行记录。")
-else:
-    # 12-07：和其它页一样的清单（气泡 + 标题 + 小字），不再用 emoji 表格
-    _b = {"ok": ("ok", "正常"), "bad": ("bad", "不能用")}
-    rows = []
-    for e in reversed(entries):
-        lv, name = _b.get(e["status"], ("warn", f"{e.get('n_check') or ''} 项".strip()))
-        sub = e["who"] + ("　" + "；".join(e["titles"][:3]) if e.get("titles") else "")
-        rows.append(f"<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg {lv}'>{C.esc(name)}</span>"
-                    f"<span class='t'>{e['ts'][11:16]}　{C.esc(e['tool'])}<br>"
-                    f"<span class='nv-s' style='font-weight:400'>{C.esc(sub)}</span></span></div></div>")
-    st.markdown("<div class='nv-lst'>" + "".join(rows) + "</div>", unsafe_allow_html=True)
-    st.download_button("下载这天的运行记录 CSV", C.runlog_df(entries).to_csv(index=False).encode("utf-8-sig"),
-                       file_name=f"运行记录_{day}.csv", mime="text/csv", type="tertiary", on_click="ignore")
-st.caption("运行记录同时存在 Lark「NailVesta 中台工作台 · 数据存档」里，重启或重新部署不会丢。")
+    st.info("这一天没有可用的运行记录。")
+    stop_page()
+st.download_button("导出记录 CSV",C.runlog_df(entries).to_csv(index=False).encode("utf-8-sig"),file_name=f"运行记录_{day}.csv",on_click="ignore")
+st.dataframe(C.runlog_df(list(reversed(entries))),hide_index=True,width="stretch")
+e=entries[st.selectbox("查看一次运行",range(len(entries)),format_func=lambda i:"　".join([entries[i]["ts"][11:19],entries[i]["tool"],entries[i]["who"],entries[i].get("id","")[:6]]))]
+for line in e.get("summary",[]):st.write(line)
+for title in e["titles"]:st.warning(title)
+if e.get("params"):st.write(e["params"])
+if e.get("selected"):
+    st.dataframe([{"类型":v[0],"文件":v[1],"指纹":v[2]} for v in e["selected"].values()],hide_index=True,width="stretch")
+if e.get("page") and e["day"]==C.today() and e.get("inputs")!=W.signature(e["page"]):
+    st.warning("文件列表已经变化。这次结果仅供追溯。")
+W.result_files(e)
+st.caption("旧版记录可能不含附件。跨日期或更换服务器后可先从文件中心恢复该日文件。")
+st.page_link(st.session_state.nv_pages["文件中心"],label="打开文件中心")

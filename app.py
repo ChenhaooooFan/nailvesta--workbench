@@ -49,6 +49,11 @@ P = lambda path, title, slug: st.Page(path, title=title, icon=C.NAV_ICON.get(tit
 home = st.Page("home.py", title="今日工作台", icon=C.NAV_ICON["今日工作台"], default=True)
 PAGES = [
     home,
+    P("files_page.py","文件中心","files"),
+    P("issues_page.py","异常中心","issues"),
+    P("stock_page.py","库存概览","stock-overview"),
+    P("catalog_page.py","商品资料库","catalog"),
+    P("handoff_page.py","交接班","handoff"),
     P("apps/tk_picking.py", "TK 拣货单", "tk-picking"),
     P("apps/b4_annotator.py", "B4 赠品标注", "b4"),
     P("apps/kol_exchange.py", "达人换货标注", "kol-exchange"),
@@ -72,7 +77,9 @@ nav = st.navigation(PAGES, position="hidden")
 with st.sidebar:
     _gq = home_extras.search_slot()
 home_extras.render_search(_gq)
-C.page_header(nav.title, st.session_state["nv_pages"])
+import archive
+import bundle_rules
+
 
 
 def _sidebar_and_status():
@@ -116,27 +123,26 @@ def _sidebar_and_status():
     C.fill_status_pill(nav.title)
 
 
-class _PageStop(BaseException):
-    pass
 
-
-_real_stop = st.stop
-
-
-def _soft_stop():
-    """页面里的 st.stop() 先只中断页面本身，等左边栏画完再真正停（Streamlit 一 stop 就什么也画不出来了）。"""
-    raise _PageStop()
-
-
-st.stop = _soft_stop
+import workflow as W
+if nv_lark.configured() and not C.lark_token() and nav.title in ("文件中心","运行记录","交接班","异常中心","库存概览"):
+    st.info("请先在侧栏登录 Lark，再查看团队历史。")
+    _sidebar_and_status()
+    st.stop()
+C._store()
+bundle_rules.configure(archive.events())
+_review = C.page_header(nav.title, st.session_state["nv_pages"])
+_rendering = C._rendering_page.set(True)
 _stopped = False
 try:
     nav.run()
-except _PageStop:
+except C.PageStop:
     _stopped = True
 finally:
-    st.stop = _real_stop
+    C._rendering_page.reset(_rendering)
+if _review is not None:
+    with _review:
+        W.review(nav.title)
 _sidebar_and_status()
-if _stopped:
-    _real_stop()
-C.page_footer(nav.title, st.session_state["nv_pages"])
+if not _stopped:
+    C.page_footer(nav.title, st.session_state["nv_pages"])

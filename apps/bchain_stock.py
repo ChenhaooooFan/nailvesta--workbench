@@ -13,6 +13,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import bchain_catalog as BC
 import bchain_rules as B
@@ -83,7 +86,11 @@ if pdf_cands:
     C.hint("勾选要和 ① 库存扣减中心保持一致：同一批单只留一份，多批（CBT、USPS…）都勾上。", fold=False)
 
 if inv_file is None:
-    st.stop()
+    stop_page()
+
+_scope = W.inventory_gate(shared, chosen, T, "bc")
+if not C.run_button("开始核算 B 链库存", **_scope):
+    stop_page()
 
 nvr = Report("B链库存扣减")
 inv_df = nv_lark.csv_to_df(inv_file.getvalue())
@@ -92,7 +99,7 @@ if inv_df is None or not B.is_bchain_table(inv_df):
              fix="Lark「B 链产品库存」→ B链当前库存 → 导出 CSV 再传。")
     with REPORT_SLOT:
         nvr.render()
-    st.stop()
+    stop_page()
 
 # 核算前只认「当前库存」这一列；盘货那几列（如 12/02（盘货库存））不看
 stock_col = next((c for c in inv_df.columns if "".join(str(c).split()) == "当前库存"), None)
@@ -101,7 +108,7 @@ if stock_col is None:
              fix="确认 Lark 表里这一列的名字是「当前库存」，重新导出再传。")
     with REPORT_SLOT:
         nvr.render()
-    st.stop()
+    stop_page()
 
 nail_keys = set()
 if "库存表" in shared and "SKU编码" in shared["库存表"]["df"].columns:
@@ -282,6 +289,7 @@ view = pd.DataFrame({
                   for k, v in zip(known["__key"], known["核算后"])],
 })
 
+O.ledger("B",T,moves)
 xls = BytesIO()
 with pd.ExcelWriter(xls, engine="openpyxl") as w:
     view.to_excel(w, index=False, sheet_name="B链核算后库存")
@@ -310,7 +318,7 @@ with REPORT_SLOT:
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(col_text, f"复制核算后库存（{_last + 1} 行）", key="bc", primary=True)
-            b2.download_button("下载核算记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
+            W.download(b2, "下载核算记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
                                file_name=f"B链库存核算_{T:%m%d}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             _p = st.session_state.get("nv_pages", {})

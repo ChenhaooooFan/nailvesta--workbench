@@ -19,6 +19,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import inv_rules as R
 import nv_core as C
@@ -85,7 +88,7 @@ if tk_slips_today:
     C.hint(f"TikTok Packing Slip（{len(tk_slips_today)} 份）不参与扣减：TK 订单只按 List 算，两份都算会扣两次。")
 
 if "库存表" not in shared:
-    st.stop()
+    stop_page()
 
 nvr = Report("库存扣减中心")
 if unknown:
@@ -95,16 +98,14 @@ tables = {k: (f"{v['fname']}（{v['at']:%H:%M} {v['who']}）", v["df"]) for k, v
 pdf_files = [C.HubFile(e) for e in chosen]
 seen = {}
 
-if "库存表" not in tables:
-    nvr.stop("没有库存表", "要先放进 Lark 产品库存表导出的 CSV。", fix="Lark 产品库存表 → 导出 CSV → 拖进上面的拖放框（或点「从 Lark 读取全部表」）。")
-    with REPORT_SLOT:
-        nvr.render()
-    st.stop()
-
 inv_name, inv_df = tables["库存表"]
 num_cols = [c for c in inv_df.columns if c == "当前库存" or re.match(r"^\s*\d{1,2}/\d{1,2}\s*$", c)]
 stock_col = st.selectbox("核算前库存用哪一列", num_cols, index=len(num_cols) - 1,
                          help="一般是最后一个日期列或「当前库存」。核算后库存 = 这一列 + 加回 − 扣减。")
+_scope = W.inventory_gate(shared, chosen, T, "ic")
+if not C.run_button("开始核算库存", 库存列=stock_col, **_scope):
+    stop_page()
+
 dup = inv_df["SKU编码"].str.strip().str.upper()
 dup = dup[dup.ne("") & dup.duplicated(keep=False)]
 if len(dup):
@@ -161,7 +162,7 @@ inv_out["核算后"] = inv_out["核算前"] + inv_out["加回"] - inv_out["扣�
 
 if len(bad_stock):
     touched = bad_stock[bad_stock["SKU编码"].isin(net.index)]
-    nvr.check(f"库存表里 {len(bad_stock)} 行「{stock_col}」不是数字",
+    nvr.stop(f"库存表里 {len(bad_stock)} 行「{stock_col}」不是数字",
               f"其中 {len(touched)} 行今天有加减，核算后也算不出来（空着）。",
               detail=bad_stock[["__name", "SKU编码", stock_col]].rename(columns={"__name": "款名"}),
               fix="去 Lark 库存表补上数字后重跑。")
@@ -200,7 +201,8 @@ _bm, _bo, _bu = [], [], []
 try:
     import bundle_rules as _BR
     _bm, _bo, _bu = _BR.moves_from_lists([e for e in chosen if e["kind"] == "TikTok List"])
-except Exception:  # noqa: BLE001
+except Exception as exc:
+    nvr.stop('Bundle 解析失败，已停止传递库存',type(exc).__name__)
     _BR = None
 _n_tkl = sum(1 for e in chosen if e["kind"] == "TikTok List")
 # 12-11：这两条只是告知（Bundle 已经自动并进去了 / 今天没有 Bundle），以前用红色「一定要改」/ 黄色「先确认」，
@@ -212,7 +214,7 @@ elif not _bu:
     nvr.info("今天的 TikTok List 里没有 Bundle 订单", f"这次用了 {_n_tkl} 份 TikTok List，里面没有 Bundle 链接的卖家 SKU（Xmas / Cute / Classic / CHRISTMAS GIFT BOX）。"
              "如果今天其实有 Bundle 订单，确认 TikTok List 都放进来、勾上了。")
 if _bu:
-    nvr.check(f"{len(_bu)} 行看起来是 Bundle，但认不出卖家 SKU → Bundle 没扣", "请去「Bundle 库存扣减」页看明细。", level="bad",
+    nvr.stop(f"{len(_bu)} 行看起来是 Bundle，但认不出卖家 SKU → Bundle 没扣", "请去「Bundle 库存扣减」页看明细。",
               detail=pd.DataFrame(_bu), fix="确认 TikTok 上的卖家 SKU 写法，或告诉管程序的人。")
 
 n_add, n_sub = int(inv_out["加回"].sum()), int(inv_out["扣减"].sum())
@@ -250,6 +252,8 @@ if _bm and _BR is not None:                  # 有 Bundle：一键复制 = ① �
     except Exception as _ex:  # noqa: BLE001
         _n_bundle = 0
         nvr.check("有 Bundle 订单，但 Bundle 扣减出错 → 复制的这一列不含 Bundle", f"{type(_ex).__name__}: {_ex}", level="bad")
+_detail = pd.concat([moves,pd.DataFrame([{"SKU":m["库存SKU"],"数量":-m["数量"],"来源":"Bundle","订单/记录":m["订单号"],"表第几行":m["来源"]} for m in _bm])],ignore_index=True)
+O.ledger("A",T,_detail)
 _n_neg = int((inv_out["核算后"] < 0).sum())
 _n_chg = int((net != 0).sum())
 
@@ -314,8 +318,12 @@ if recon or tk_slip or bad_pdf:
 
 st.subheader("库存变化明细")
 view = inv_out[["__name", "SKU编码", "核算前", "加回", "扣减", "核算后"]].rename(columns={"__name": "款名"})
-only = st.checkbox("只看今天有变化的", value=True)
-st.dataframe(view[(view["加回"] > 0) | (view["扣减"] > 0)] if only else view, hide_index=True, width="stretch", height=360)
+@st.fragment
+def show_changes():
+    only = st.checkbox("只看今天有变化的", value=True)
+    st.dataframe(view[(view["加回"] > 0) | (view["扣减"] > 0)] if only else view, hide_index=True, width="stretch", height=360)
+
+show_changes()
 
 if len(moves):
     with st.expander(f"每一件是怎么算的（{len(moves)} 条明细）"):
@@ -335,5 +343,5 @@ with pd.ExcelWriter(out, engine="openpyxl") as w:
 _dl = dict(file_name=f"库存核算_{T:%m%d}.xlsx", on_click="ignore",
            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 if not nvr.blocked:
-    _xlsx_slot.download_button("下载核算记录 Excel", out.getvalue(), width="stretch", **_dl)
-st.download_button("下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(), key="inv_xlsx_bottom", **_dl)
+    W.download(_xlsx_slot, "下载核算记录 Excel", out.getvalue(), width="stretch", **_dl)
+W.download(st, "下载本次核算记录 Excel（库存 · 明细 · 待标记 · 核对）", out.getvalue(), key="inv_xlsx_bottom", **_dl)

@@ -2,6 +2,9 @@
 #   只是结果页最上面换成统一的「大汇报栏」，并补上几种以前不提示的情况：
 #   slip 页读不到 Order ID / Tracking / Buyer ID、B4 表 Order ID 被 Excel 改成科学计数法、被去掉的重复行。
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import nv_core as C
 import pdfplumber
@@ -175,7 +178,10 @@ import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加；1
 gift_files, gift_camp = gift_ui.inputs()
 
 if not (pdf_file and csv_file):
-    st.stop()
+    stop_page()
+
+if not C.run_button("开始标注 B4 赠品", 活动=str(gift_camp)):
+    stop_page()
 
 bundle_locs, bundle_loc_err = None, ""
 if catalog_file is not None:
@@ -197,7 +203,7 @@ def find_col(*keys, required=True):
             return c
     if required:
         st.error(f"B4 表里找不到列：{' / '.join(keys)}。现有列：{list(df.columns)}")
-        st.stop()
+        stop_page()
     return None
 
 
@@ -632,17 +638,25 @@ if n_dedup:
     nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
 gift_res = gift_plan["res"] if gift_plan else None
 nvr.render()
+if len(rep):
+    O.compare_slips(rep[show_cols],pdf_bytes,output.getvalue(),"B4")
+    gifts=rep.loc[rep["状态"].str.startswith("✅"),"赠品(款式+库位 尺码)"]
+    st.dataframe(gifts.value_counts().rename_axis("赠品").reset_index(name="标注条数"),hide_index=True)
+    repeated=rep[rep["B4 Order ID"].ne("") & rep["B4 Order ID"].duplicated(keep=False)]
+    if len(repeated):
+        st.warning("这些订单有多行赠品记录，请核对叠加或重复赠送。")
+        st.dataframe(repeated[show_cols],hide_index=True)
 
 c1, c2 = st.columns(2)
 if gift_res is not None:
     import gift_rules as G
-    c2.download_button("下载满额送笔核对表 Excel（每单一行）", data=G.to_excel(gift_res, gift_camp),
+    W.download(c2, "下载满额送笔核对表 Excel（每单一行）", data=G.to_excel(gift_res, gift_camp),
                        file_name=f"满额赠品核对_{C.today()}.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="gp_xlsx")
-c1.download_button("下载标注后的 PDF", data=output.getvalue(),
-                   file_name=f"B4赠品已标注_{C.today()}.pdf", mime="application/pdf", type="primary")
-c2.download_button("下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
-                   file_name=f"B4_核对清单_{C.today()}.csv", mime="text/csv")
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore", key="gp_xlsx")
+W.download(c1, "下载标注后的 PDF", data=output.getvalue(),
+                   file_name=f"B4赠品已标注_{C.today()}.pdf", mime="application/pdf", on_click="ignore", type="primary")
+W.download(c2, "下载完整对照表 CSV（所有 B4 记录）", data=rep.to_csv(index=False).encode("utf-8-sig"),
+                   file_name=f"B4_核对清单_{C.today()}.csv", on_click="ignore", mime="text/csv")
 
 st.subheader(f"程序已标注（喷黄）：{n_ok} 条")
 st.dataframe(_rows("✅"), hide_index=True, width="stretch")
@@ -686,7 +700,11 @@ if page_items:
     else:
         C.hint("没有需核对的页。想抽查哪页，在下面挑。")
     if rest_pages:
-        _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页，选哪页才画哪页）", [None] + rest_pages, key="b4_prev_pick",
-                             format_func=lambda i: "— 选一页 —" if i is None else _tags(i))
-        if _pick is not None:
-            _show_page(_pick)
+        @st.fragment
+        def preview_page():
+            _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页，选哪页才画哪页）", [None] + rest_pages, key="b4_prev_pick",
+                                 format_func=lambda i: "— 选一页 —" if i is None else _tags(i))
+            if _pick is not None:
+                _show_page(_pick)
+
+        preview_page()

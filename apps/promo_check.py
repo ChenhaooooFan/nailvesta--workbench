@@ -21,6 +21,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import nv_core as C
+import operations as O
+import workflow as W
 from nv_report import Report
 
 LA = ZoneInfo("America/Los_Angeles")
@@ -127,13 +129,10 @@ def fmt_la(ms):
 
 
 # ───────────────────────── 页面 ─────────────────────────
-C.simple_header("促销巡检", crumb="促销 · TikTok 后台",
-                sub="该不该 5 折以产品图册为准；在 Flash Sale 活动页点一下书签，有问题的行直接标红。")
-
 st.markdown("<div class='nv-h2' style='margin-top:14px'>① 今天的图册名单</div>", unsafe_allow_html=True)
 cat_file = C.file_input("产品图册", "产品图册（CSV / Excel，Lark 导出全部数据）", key="pc_cat", types=["csv", "xlsx", "xls"])
 
-if cat_file is not None:
+if cat_file is not None and C.run_button("生成巡检名单"):
     rep = Report("促销巡检名单")
     try:
         res, miss, old = build_list(read_table(cat_file))
@@ -156,6 +155,7 @@ if cat_file is not None:
             rep.info(f"图册里有 {len(res['dup'])} 个款名出现了多行且内容不一样", "按「有一行是待下架就算待下架、时间取最早」处理：" + "、".join(res["dup"][:8]))
         payload = "NVPROMO:" + json.dumps({"v": 1, "made": now, "src": cat_file.name, "items": items},
                                           ensure_ascii=False, separators=(",", ":"))
+        W.save_result("巡检名单.txt",payload)
         c1, c2, c3 = st.columns(3)
         c1.metric("现在该 5 折", f"{len(due)} 款")
         c2.metric("待下架、还没到时间", f"{len(later)} 款")
@@ -173,12 +173,17 @@ document.getElementById('b').onclick=function(){{var t=document.getElementById('
 var ok=function(){{document.getElementById('m').textContent='✅ 已复制（{len(items)} 款）。去 TikTok 活动页点书签 →「从剪贴板读取」或粘贴。';}};
 try{{navigator.clipboard.writeText(t.value).then(ok,function(){{document.execCommand('copy');ok();}});}}catch(e){{document.execCommand('copy');ok();}}}};
 </script></body></html>""", height=52)
+        tomorrow=C.now_la().date()+__import__("datetime").timedelta(days=1)
+        soon=[item[0] for item in later if __import__("datetime").datetime.fromtimestamp(item[2]/1000,C.LA).date()==tomorrow]
+        if soon:st.info("明天开始五折　"+"、".join(soon))
         t1, t2 = st.tabs([f"现在该 5 折（{len(due)}）", f"还没到时间（{len(later)}）"])
         t1.dataframe(pd.DataFrame([{"款式": i[0], "开始 5 折（洛杉矶）": fmt_la(i[2])} for i in due]),
                      hide_index=True, width="stretch", height=min(420, 38 + 35 * max(1, len(due))))
         t2.dataframe(pd.DataFrame([{"款式": i[0], "开始 5 折（洛杉矶）": fmt_la(i[2])} for i in later]),
                      hide_index=True, width="stretch", height=min(420, 38 + 35 * max(1, len(later))))
     rep.render()
+
+O.activity()
 
 # 下半页：② 装书签（方法二收起来）③ 每天怎么做；规则收进折叠，安全说明和版本号放最下面一行
 _CSS = """<style>
@@ -232,7 +237,7 @@ button{{background:#B4305F;color:#fff;border:0;border-radius:8px;padding:6px 14p
 """, height=160)
 
 st.markdown("<div class='nv-h2'>③ 每天巡检怎么做</div>" + _rows([
-    ("1", "复制图册名单", "在上面传今天的产品图册（别的程序今天已经传过就直接用），点「复制图册名单」。图册没改过就不用重新复制。"),
+    ("1", "复制图册名单", "在上面传今天的产品图册（别的程序今天已经传过就直接用），点「生成巡检名单」，再点「复制图册名单」。图册没改过就不用重新复制。"),
     ("2", "逐个打开活动，点书签", "Main Flash Sale、Top Trend、POSTLIVE、50% 那个活动……打开活动详情页（能看到 Product name / Deal price / "
                          "Action 那张表），点书签。第一次会让你粘贴名单；之后直接开始读，读的时候不要动页面。"),
     ("3", "只改标红的", "右边面板列出要改的款，点一行跳到那个 SKU；红底要改，黄底请确认。改完点「重新巡检」，看到「✅ 全部正确」就是这个活动查完了。"),

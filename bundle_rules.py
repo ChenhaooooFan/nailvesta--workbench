@@ -63,9 +63,26 @@ _BUNDLE_LIKE = re.compile(r"^(XMAS|CUTE|CLASSIC)[A-Z]?-?[A-Z0-9]{0,3}$")
 _FIND = re.compile("(" + "|".join(sorted(map(re.escape, SELLER), key=len, reverse=True)) + ")")
 
 
+from contextvars import ContextVar
+_active = ContextVar("active_bundles",default=None)
+
+def configure(events):
+    mapping = dict(SELLER)
+    for e in events:
+        if e.get("event","").startswith("bundle:"):
+            mapping[_norm(e["data"]["seller_sku"])]=e["data"]
+    _active.set(mapping)
+
+def configured():
+    return _active.get() or SELLER
+
+def active():
+    return {k:v for k,v in configured().items() if not v.get("disabled")}
+
 def lookup(seller_sku) -> dict | None:
     """卖家 SKU（原样，空白不影响）→ 对照信息；不是 bundle 返回 None。"""
-    return SELLER.get(_norm(seller_sku))
+    found=configured().get(_norm(seller_sku))
+    return found if found and not found.get("disabled") else None
 
 
 # CHRISTMAS GIFT BOX 的 4 个主题：对照表里没有的尺码 / 写法（如 Winter Frost-XL）也不能默默跳过
@@ -74,8 +91,8 @@ _GIFTBOX_THEMES = tuple(sorted({_norm(s.rsplit("-", 1)[0]) for s in MAPPING[GIFT
 
 def looks_like_bundle(seller_sku) -> bool:
     n = _norm(seller_sku)
-    if n in SELLER:
-        return False
+    if n in configured():
+        return bool(configured()[n].get("disabled"))
     if n.startswith(_GIFTBOX_THEMES):
         return True
     return bool(_BUNDLE_LIKE.match(n)) and n.startswith(("XMAS", "CUTE", "CLASSIC"))
@@ -228,17 +245,18 @@ def _scan_page_all(pl_page) -> List[dict]:
         return hits
     # 退路（表头没认出来时）：逐词找。「Xmas A-S」同一行连着写，或折行成「Xmas」/「A-S」（下一行同一列）都拼得回来；
     # 数量读不到，按 1 算并标记，让人去看
+    sellers=active()
     for w in words:
-        if not re.match(r"(?i)^(xmas|cute|classic)", w["text"]):
+        if not any(k.startswith(_norm(w["text"])) for k in sellers):
             continue
-        if _norm(w["text"]) in SELLER:
-            hits.append({"info": SELLER[_norm(w["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+        if _norm(w["text"]) in sellers:
+            hits.append({"info": sellers[_norm(w["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
             continue
         for v in words:
             same_line = abs(v["top"] - w["top"]) < 2 and 0 < v["x0"] - w["x1"] < 8
             wrapped = abs(v["x0"] - w["x0"]) < 6 and 0 < v["top"] - w["top"] < 14
-            if (same_line or wrapped) and _norm(w["text"] + v["text"]) in SELLER:
-                hits.append({"info": SELLER[_norm(w["text"] + v["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
+            if (same_line or wrapped) and _norm(w["text"] + v["text"]) in sellers:
+                hits.append({"info": sellers[_norm(w["text"] + v["text"])], "qty": 1, "how": "整页文字（数量未读，按 1 算）"})
                 break
     return hits
 
@@ -354,7 +372,7 @@ def relay(C, base: dict, moves: List[dict], source: str = "① + Bundle 算好�
         return None, summary, "库存表里有重复的 SKU编码"
     sig = json.dumps(sorted((m["库存SKU"], m["数量"]) for m in moves))
     key = hashlib.md5((base["md5"] + sig).encode()).hexdigest()
-    for e in C.files_today("核算后库存"):
+    for e in C.files_today("核算后库存")[:1]:
         if e["meta"].get("bundle_key") == key:
             return e, summary, "已经算过"
     raw = out.to_csv(index=False).encode("utf-8-sig")
@@ -364,7 +382,7 @@ def relay(C, base: dict, moves: List[dict], source: str = "① + Bundle 算好�
 
 
 def auto_sync(C):
-    """存文件时自动调用（见 nv_core.put_file）：① 的结果和 List 都在 → 自动出含 Bundle 的库存。任何错误都不影响存文件。"""
+    """仅供显式调用，上传文件不会触发：① 的结果和 List 都在 → 自动出含 Bundle 的库存。任何错误都不影响存文件。"""
     base = next((e for e in C.files_today("核算后库存") if not e["meta"].get("bundle")), None)
     lists = C.files_today("TikTok List")
     if not base or not lists:

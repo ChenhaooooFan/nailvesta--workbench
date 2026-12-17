@@ -12,6 +12,8 @@ import io
 
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
 
 import bundle_rules as BR
 import inv_rules as R
@@ -31,7 +33,7 @@ C.hint("只处理 <b>Christmas / Cute / Classic & Floral</b> 三个 bundle 链�
        "和 <b>CHRISTMAS GIFT BOX</b> 链接（卖家 SKU 如 <b>Classic Red-S、Winter Frost-M、Cozy Christmas-L、Ruby Snow-S</b>）。"
        "每卖 1 个：4 款同尺码指甲 + 1 款固定赠品各扣 1；随机赠品另行扣。CHRISTMAS GIFT BOX 链接这页只扣 4 款指甲，"
        "卸甲笔和圣诞礼盒是 B 链商品，在「B 链库存扣减」页扣，没有随机赠品。"
-       "<b>不用记先后顺序</b>：① 的库存和 TikTok List 都在今日文件里时，程序会自动算好含 Bundle 的库存（② ③ 直接用，① 页一键复制的也是它）；这页用来看 Bundle 的明细。")
+       "库存核算会包含选中的 Bundle。追加 List 后请重新核算，上传文件不会触发扣减。")
 
 # ───────────────────────── 1. 文件 ─────────────────────────
 st.markdown("<div class='nv-flabel'>TikTok List（和 ① 用同一批，勾上的都会算）</div>", unsafe_allow_html=True)
@@ -47,7 +49,7 @@ for e in sorted(C.files_today("TikTok List"), key=lambda e: e["at"]):
         chosen.append(e)
 if not chosen:
     st.info("今天还没有 TikTok List。拖进上面的框，或者先在 TK 拣货单页传。")
-    st.stop()
+    stop_page()
 
 st.markdown("<div class='nv-flabel'>库存表（用 ① 算好的「核算后库存」）</div>", unsafe_allow_html=True)
 # 已经扣过 Bundle 的那份不能再当底（会扣两遍）→ 不列出来；只列 ① 的结果和 Lark 原始库存表
@@ -61,9 +63,12 @@ if up is not None:
     st.warning("这份不像库存表（要有「SKU编码」「当前库存」两列）。")
 if not cands:
     st.info("先去 ① 库存扣减中心算一遍；或者在上面传 Lark 导出的库存表。")
-    st.stop()
+    stop_page()
 pick = st.selectbox("库存表", range(len(cands)), label_visibility="collapsed",
                     format_func=lambda i: f"{'① 核算后库存' if cands[i]['kind'] == '核算后库存' else '库存表（Lark 原始）'}　{C.describe(cands[i])}")
+if not C.run_button("开始核算 Bundle 库存"):
+    stop_page()
+
 base = cands[pick]
 from_step1 = base["kind"] == "核算后库存"
 inv_df = C._csv_df(base["raw"])
@@ -73,7 +78,7 @@ if inv_df is None or "SKU编码" not in inv_df.columns or "当前库存" not in 
     nvr.stop("这份库存表里没有 `SKU编码` 和 `当前库存` 两列", fix="从 Lark 产品库存表导出 CSV，或用 ① 算好的结果。")
     with REPORT_SLOT:
         nvr.render()
-    st.stop()
+    stop_page()
 if not from_step1:
     nvr.check("用的是 Lark 原始库存表，不是 ① 算好的结果",
               "结果里只含 Bundle 的扣减，没有 ① 的加减，所以<b>不会</b>自动交给 ② ③，也不能直接粘回 Lark。",
@@ -180,7 +185,7 @@ with REPORT_SLOT:
                 b1, b2 = st.columns([1.2, 1.2], vertical_alignment="center")
                 with b1:
                     C.copy_button(col_text, f"复制核算后库存（{len(inv_df)} 行）", key="bd", primary=True)
-                b2.download_button("下载 Bundle 扣减记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
+                W.download(b2, "下载 Bundle 扣减记录 Excel", xls.getvalue(), width="stretch", on_click="ignore",
                                    file_name=f"Bundle库存扣减_{C.today()}.xlsx",
                                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
@@ -191,9 +196,9 @@ if moves:
     st.dataframe(sdf, hide_index=True, width="stretch", height=min(520, 36 * (len(sdf) + 1) + 4))
     st.subheader("bundle 订单")
     st.dataframe(pd.DataFrame(orders), hide_index=True, width="stretch")
-    st.download_button("下载 Bundle 扣减记录 Excel（汇总 · 订单明细）", xls.getvalue(), key="bd_xlsx2",
+    W.download(st, "下载 Bundle 扣减记录 Excel（汇总 · 订单明细）", xls.getvalue(), key="bd_xlsx2",
                        file_name=f"Bundle库存扣减_{C.today()}.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                       on_click="ignore", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     if from_step1:
         with st.expander("复制不了时，从这里手动复制这一列"):
             st.code(col_text, language="text")

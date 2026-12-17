@@ -16,9 +16,22 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
+from contextvars import ContextVar
+
+_rendering_page = ContextVar("nv_rendering_page", default=False)
+
+class PageStop(BaseException):
+    pass
+
+def stop_page():
+    if _rendering_page.get():
+        raise PageStop()
+    st.stop()
+
 
 import nv_lark
 import nv_store
+import archive
 
 LA = ZoneInfo("America/Los_Angeles")
 RUNLOG_FILE = os.path.join(nv_lark.DATA_DIR, "runlog.jsonl")
@@ -101,11 +114,12 @@ PAGE_META = {
                     tip="和 ① 用同一批文件，只多传一份 B 链库存表。"),
     "Bundle 库存扣减": dict(section="Bundle 链接（限时）", needs=["核算后库存|库存表", "TikTok List"], tools=["Bundle库存扣减"],
                        makes="核算后库存（① 的结果再扣 Bundle，自动交给 ② ③）",
-                       tip="只在 Bundle 链接在售期间用。先做 ①，再做这页；之后如果重新跑了 ①，要回来再点一次。"),
+                       tip="库存核算已包含选中的 Bundle。此页用于单独核对明细，请勿手动重复扣减。"),
     "② TK 后台库存上传": dict(section="库存", needs=["核算后库存|库存表", "B链核算后库存|B链库存表", "TikTok 库存模板"],
                         tools=["TK库存上传"], makes="TikTok 模板的库存列（美甲 + B 链）"),
     "③ 独立站库存上传": dict(section="库存", needs=["核算后库存|库存表", "Shopify 库存导出"], tools=["独立站库存上传"],
                        makes="Shopify 可导入的库存文件"),
+    "促销巡检": dict(section="营销",needs=["产品图册"],tools=["促销巡检名单"],makes="生成折扣名单，再逐场核对活动"),
     "新款拣货程序更新": dict(section="上新时", needs=["新款明细"], tools=["新款更新器"],
                      makes="新的 sku_data.py（拣货单认得新款名）"),
     "链接排序": dict(section="每周链接维护", needs=["产品图册", "TikTok 订单表"], tools=["链接排序"],
@@ -361,6 +375,9 @@ NAV_ICON = {"今日工作台": ":material/home:", "TK 拣货单": ":material/for
             "B 链库存扣减": ":material/home_repair_service:", "Bundle 库存扣减": ":material/redeem:", "② TK 后台库存上传": ":material/cloud_upload:",
             "③ 独立站库存上传": ":material/storefront:", "新款拣货程序更新": ":material/auto_awesome:", "链接排序": ":material/sort:", "促销巡检": ":material/sell:",
             "运行记录": ":material/history:", "设置": ":material/settings:"}
+NAV_ICON.update({"文件中心":":material/folder_open:", "异常中心":":material/rule:",
+                 "交接班":":material/assignment_ind:", "商品资料库":":material/category:",
+                 "库存概览":":material/stacked_bar_chart:"})
 NAV_GROUPS = [("订单履约", STEP_ORDER[:5]), ("库存", STEP_ORDER[5:])]
 
 
@@ -424,7 +441,8 @@ b.onclick = async () => {{
 
 
 def inject_css():
-    st.markdown(CSS, unsafe_allow_html=True)
+    from pathlib import Path
+    st.markdown(CSS+"<style>"+Path(__file__).with_name("studio.css").read_text()+"</style>",unsafe_allow_html=True)
 
 
 def chip(text, kind="idle"):
@@ -500,11 +518,31 @@ def _store():
     except Exception:  # noqa: BLE001
         mets = {}
     files = {}
+    failures = []
+    def register(e):
+        if e["kind"] == "运行结果":
+            return
+        if e["kind"] in LARK_TABLE_KINDS:
+            e["df"] = _csv_df(e["raw"])
+        e["at"] = e["at"].astimezone(LA)
+        files.setdefault(e["kind"], []).append(e)
+
+    for e in archive.entries(today()):
+        if e["kind"] != "运行结果":
+            try:
+                register(archive.read(e))
+            except ValueError:
+                failures.append(e["name"]+" · 本机校验失败，请从云端恢复")
     if nv_store.enabled():
         try:
             lark_log = nv_store.load_runlog()
-            if len(lark_log) >= len(log):
-                log = lark_log
+            merged = {}
+            for item in log + lark_log:
+                if item.get("event"):
+                    archive.event(item)
+                else:
+                    merged[item.get("id") or (item["ts"],item["tool"],item["who"])] = item
+            log = sorted(merged.values(), key=lambda e:e["ts"])
         except Exception as e:  # noqa: BLE001
             nv_store._mark(False, str(e)[:300])
         try:
@@ -515,18 +553,14 @@ def _store():
         except Exception as e:  # noqa: BLE001
             nv_store._mark(False, str(e)[:300])
         try:
-            for e in nv_store.load_files(now_la().strftime("%Y-%m-%d")):
-                if e["kind"] in LARK_TABLE_KINDS:
-                    e["df"] = _csv_df(e["raw"])
-                e["at"] = e["at"].astimezone(LA)
-                lst = files.setdefault(e["kind"], [])
-                if all(x["md5"] != e["md5"] for x in lst):
-                    lst.append(e)
-            for k in files:
-                files[k] = files[k][-20:]
-        except Exception as e:  # noqa: BLE001
+            known = [archive.identity(e) for group in files.values() for e in group]
+            known.extend(archive.identity(e) for e in archive.entries(today()) if e["kind"]=="运行结果")
+            for e in nv_store.load_files(today(), failures, known):
+                register(e)
+        except Exception as e:
+            failures.append("无法连接云端文件存档，请在文件中心重试。")
             nv_store._mark(False, str(e)[:300])
-    return {"runlog": log[-3000:], "files": files, "metrics": mets}
+    return {"failures": failures, "runlog": log[-3000:], "files": files, "metrics": mets}
 
 
 # ───────────────────────── 认文件 ─────────────────────────
@@ -594,24 +628,24 @@ def put_file(kind, name, raw, source="上传", meta=None):
     md5 = hashlib.md5(raw).hexdigest()
     with _lock:
         lst = _store()["files"].setdefault(kind, [])
+        t = now_la()
+        computed = kind in ("核算后库存","B链核算后库存")
+        current = max((e for e in lst if e["day"]==today()), key=lambda e:e["at"],default=None)
         for e in lst:
             if e["md5"] == md5 and e["day"] == today():
-                return e
-        t = now_la()
+                if not computed:
+                    return e
+                if current["md5"] == md5 and current["meta"].get("bundle_key")== (meta or {}).get("bundle_key"):
+                    return current
+                meta = dict(meta or {},slot=t.isoformat())
+                break
         e = {"kind": kind, "name": name, "raw": raw, "md5": md5, "at": t, "day": t.strftime("%Y-%m-%d"),
              "who": current_user() or "（没填名字）", "source": source, "meta": meta or {}}
         if kind in LARK_TABLE_KINDS:
             e["df"] = _csv_df(raw)
+        nv_store.save_file(e)
         lst.append(e)
-        lst[:] = [x for x in lst if x["day"] == e["day"]][-20:]
-        nv_store.save_file(e)          # 另存一份到 Lark，重启不丢
-    # 12-10 Bundle：① 的库存和 TikTok List 谁先存都行，两样齐了就自动出一份含 Bundle 扣减的库存（见 bundle_rules.auto_sync）
-    if kind in ("核算后库存", "TikTok List") and not (meta or {}).get("bundle"):
-        try:
-            import bundle_rules
-            bundle_rules.auto_sync(sys.modules[__name__])
-        except Exception:  # noqa: BLE001
-            pass
+        lst[:] = [x for x in lst if x["day"] == e["day"]]
     return e
 
 
@@ -664,6 +698,19 @@ def _cols(raw):
         return set()
 
 
+def run_button(label, **params):
+    """只允许点击当次执行，不把运行许可保存在跨页面的会话里。"""
+    import workflow as W
+    page=st.session_state.get("nv_page_title","")
+    previous=step_state(page) if page in PAGE_META else None
+    if previous and previous.get("action")==label and previous.get("inputs")==W.signature(page):
+        st.caption("上次运行后文件列表未变。如需之前的结果，请展开任务交接。")
+    if not st.button(label, type="primary", key=f"nv_run_{label}"):
+        return False
+    W.start(label,params)
+    return True
+
+
 def file_input(kinds, label, key, types=None, optional=False, auto=True):
     """文件输入框：今天已有的文件直接用（可换），没有才让传。返回 HubFile 或 None。
     kinds: 可接受的文件种类（按优先顺序）；也接受单个字符串。
@@ -672,13 +719,15 @@ def file_input(kinds, label, key, types=None, optional=False, auto=True):
     页面上只在结果卡里写一句「用了几份文件」；今天还没有 → 上传框留在页面中间。"""
     kinds = [kinds] if isinstance(kinds, str) else list(kinds)
     cands = [e for k in kinds for e in files_today(k)]
-    panel = st.session_state.get("_nv_fpanel")
+    panel = None
     # 进右边栏的：今天已有的；可选、今天还没有的（不占页面中间的位置，文件夹图标上有数字提醒）
     box = panel if (panel is not None and auto and (cands or optional)) else st.container()
     with box:
         f = _file_input(kinds, cands, label, key, types, optional, auto)
     if f is not None:
         e = getattr(f, "entry", None)
+        if e:
+            st.session_state.setdefault("_selected",{})[key] = [e["kind"],e["name"],e["md5"]]
         st.session_state.setdefault("_nv_used", []).append(
             (re.sub(r"（.*?）", "", label), describe(e) if e else getattr(f, "name", "")))
     return f
@@ -705,7 +754,7 @@ def _file_input(kinds, cands, label, key, types, optional, auto):
         if pick != UP:
             chosen = HubFile(cands[pick])
             k = cands[pick]["kind"]
-            msg = f"今天已有，直接用。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
+            msg = f"已选用今天的文件，点击运行按钮后处理。" + (f"这份也给 <b>{'、'.join(others)}</b> 用。" if others else "")
             if k == "核算后库存":
                 msg = "用 ① 库存扣减中心刚算好的结果。<b>记得也把它粘回 Lark 库存表</b>。"
                 if cands[pick]["meta"].get("bundle"):
@@ -759,62 +808,25 @@ def needs_status(title):
 
 # ───────────────────────── 左边栏 ─────────────────────────
 def sidebar(pages, current):
-    """8 步分两组；每步下面写几点、谁做的；右边是状态（✓ / 几项要核对 / 接下来）。"""
-    log = runlog(today())
-    states = {t: step_state(t, log) for t in STEP_ORDER}
-    nxt = next((t for t in STEP_ORDER if not states[t]), None)
-    n_done = sum(1 for t in STEP_ORDER if states[t])
-    css = []
-    mark_base = "margin-left:auto;flex:none;margin-top:1px;font-size:11px;font-weight:700;"
-
-    def link(title, k, sub=""):
-        if title not in pages:
-            return
-        sub = str(sub).replace("[", "［").replace("]", "］")
-        with st.container(key=f"nvnav_{k}"):
-            st.page_link(pages[title], label=f"{title}  \n:small[{sub}]" if sub else title, icon=NAV_ICON.get(title))
-        if title == current:
-            css.append(f".st-key-nvnav_{k} a{{background:var(--nv-son) !important;color:#fff !important}}"
-                       f".st-key-nvnav_{k} a p{{font-weight:700}}.st-key-nvnav_{k} a p span{{color:inherit !important;opacity:.72}}")
-
+    import workflow as W
+    groups=[
+        ("工作空间",["今日工作台","文件中心","异常中心"]),
+        ("订单履约",STEP_ORDER[:5]),
+        ("库存管理",["库存概览",*STEP_ORDER[5:7],"Bundle 库存扣减",*STEP_ORDER[7:]]),
+        ("商品与营销",["商品资料库","新款拣货程序更新","链接排序","促销巡检"]),
+        ("团队",["运行记录","交接班","设置"])]
     with st.sidebar:
-        link("今日工作台", "home")
-        now = now_la()
-        st.markdown(f"<div class='nv-sprog'><span>{now:%m/%d} 周{'一二三四五六日'[now.weekday()]} · 洛杉矶 {now:%H:%M}</span>"
-                    f"<span>{n_done} / {len(STEP_ORDER)}</span></div>"
-                    f"<div class='nv-sbar'><i style='width:{100 * n_done // len(STEP_ORDER)}%'></i></div>", unsafe_allow_html=True)
-        for gname, titles in NAV_GROUPS:
-            g_done = sum(1 for t in titles if states[t])
-            st.markdown(f"<div class='nv-grp'>{gname}<span>做完 {g_done} / {len(titles)}</span></div>", unsafe_allow_html=True)
-            for t in titles:
-                k, e = STEP_ORDER.index(t), states[t]
-                if e:
-                    sub = f"{e['ts'][11:16]} · {e['who']}"
-                    if e["status"] == "ok":
-                        css.append(f'.st-key-nvnav_{k} a::after{{content:"✓";{mark_base}font-size:14px;color:var(--nv-sok)}}')
-                    else:
-                        n = "!" if e["status"] == "bad" else str(e.get("n_check") or "!")
-                        bg = "#D9534F" if e["status"] == "bad" else "#E9A23B"
-                        css.append(f'.st-key-nvnav_{k} a::after{{content:"{_css_str(n)}";{mark_base}min-width:18px;height:18px;'
-                                   f'border-radius:9px;background:{bg};color:#fff;display:grid;place-items:center;padding:0 5px}}')
-                elif t == nxt:
-                    miss = [n for n, have, _ in needs_status(t) if not have]
-                    sub = ("文件齐了，可以做" if not miss else f"还缺 {miss[0]}" if len(miss) == 1 and len(miss[0]) <= 18
-                           else f"还缺 {len(miss)} 份文件")   # 太长会折成两行，把下面的行往下推
-                    css.append(f'.st-key-nvnav_{k} a::after{{content:"接下来";{mark_base}color:var(--nv-sacc)}}')
-                else:
-                    sub = "还没做"
-                    if t != current:
-                        css.append(f".st-key-nvnav_{k} a{{color:var(--nv-smuted) !important}}")
-                link(t, k, sub)
-        _keys = {"Bundle 库存扣减": "bundle", "新款拣货程序更新": "new", "链接排序": "sort", "促销巡检": "promo", "运行记录": "log", "设置": "set"}
-        st.markdown("<div class='nv-sdiv'></div><div class='nv-grp'>每周 / 不定期<span></span></div>", unsafe_allow_html=True)
-        for t in ("Bundle 库存扣减", "链接排序", "促销巡检", "新款拣货程序更新"):
-            link(t, _keys[t])
-        st.markdown("<div class='nv-sdiv'></div><div class='nv-grp'>系统<span></span></div>", unsafe_allow_html=True)
-        for t in ("运行记录", "设置"):
-            link(t, _keys[t])
-        st.markdown("<div class='nv-sdiv'></div><style>" + "".join(css) + "</style>", unsafe_allow_html=True)
+        for group,titles in groups:
+            with st.expander(group,expanded=group=="工作空间" or current in titles or current=="今日工作台"):
+                for title in titles:
+                    if title in pages:
+                        st.page_link(pages[title],label=W.name(title),icon=NAV_ICON.get(title))
+        import archive
+        pending=sum(1 for f in archive.entries(today()) if f["state"] not in ("已写入云端","已从云端校验"))
+        if pending:
+            st.caption(f"{pending} 份文件未确认云端备份 · 查看文件中心")
+        if _store().get("failures"):
+            st.warning("有文件未恢复，请到文件中心重试。")
 
 
 @st.cache_resource
@@ -867,56 +879,31 @@ def _status_pill(title):
 def page_header(title, pages):
     """每个程序页最上面：小字（第几步）+ 标题 + 右上角两个图标开关（文件 / 说明）。
     右边的两栏在这里建好：文件栏是 Streamlit 容器（file_input 的选择框会放进去），说明栏是纯 HTML。"""
+    st.session_state["_selected"] = {}
+    st.session_state.pop("_job",None)
     st.session_state["nv_page_title"] = title
     st.session_state["_nvr_n"] = 0
     st.session_state["_nv_used"] = []
     st.session_state["_nv_fpanel"] = None
-    meta = PAGE_META.get(title)
+    import workflow as W
+    meta=PAGE_META.get(title)
     if not meta:
         return
-    no = step_no(title)
-    needs = needs_status(title)
-    n_miss = sum(1 for _, e, _ in needs if not e)
-    crumb = f"{esc(meta['section'])} · 第 {no} 步，共 {len(STEP_ORDER)} 步" if no else esc(meta["section"])
-    bd = f"<span class='bd'>{n_miss}</span>" if n_miss else ""
-    st.markdown(
-        "<input class='nv-r' type='radio' name='nvp' id='nvp-0'><input class='nv-r' type='radio' name='nvp' id='nvp-f'>"
-        "<input class='nv-r' type='radio' name='nvp' id='nvp-r'>"
-        f"<div class='nv-top'><div class='tt'><div class='nv-crumb'>{crumb}</div><div class='nv-h1'>{esc(title)}</div></div>"
-        "<div class='nv-ibg'>"
-        f"<label class='nv-ib off' data-p='f' for='nvp-f' title='这一步用的文件'>{mi('folder')}{bd}</label>"
-        f"<label class='nv-ib on' data-p='f' for='nvp-0' title='收起'>{mi('folder')}</label>"
-        f"<label class='nv-ib off' data-p='r' for='nvp-r' title='这一步的说明'>{mi('menu_book')}</label>"
-        f"<label class='nv-ib on' data-p='r' for='nvp-0' title='收起'>{mi('menu_book')}</label>"
-        "</div></div>"
-        # 说明栏
-        "<div class='nv-pn' id='nvpn-r'>" + _panel_head("这一步的说明", "nvp-0")
-        + f"<div class='nv-prow'><div class='pt'><b>做完会得到</b><span class='nv-s'>{esc(meta['makes'])}</span></div></div>"
-        + (f"<div class='nv-prow'><div class='pt'><b>小提示</b><span class='nv-s'>{esc(meta['tip'])}</span></div></div>" if meta.get("tip") else "")
-        + "".join(f"<div class='nv-prow'><div class='pt'><b>{esc(n)}</b><span class='nv-s'>从哪来：{esc(how)}</span></div></div>"
-                  for n, _, how in needs if how)
-        + "</div>", unsafe_allow_html=True)
-    with st.container(key="nvpill"):          # 页头右上角的状态标签：页面跑完再填，才是最新的
-        st.session_state["_nv_pill"] = st.empty()
-    # 文件栏
-    panel = st.container(key="nvpanel_files")
-    with panel:
-        dot = "<i class='dot'></i>"
-        rows = "".join(
-            f"<div class='nv-prow'>{mi('check_circle') if e else dot}<div class='pt'><b>{esc(n)}</b>"
-            f"<span class='nv-s'>{esc(e['name']) if e else '今天还没有'}</span></div>"
-            + (f"<span class='nv-s n'>{e['at']:%H:%M} {esc(e['who'])}</span>" if e else "") + "</div>"
-            for n, e, _ in needs)
-        st.markdown(_panel_head("这一步用的文件", "nvp-0", f"{len(needs) - n_miss} / {len(needs)} 份") + rows
-                    + "<div class='nv-s' style='margin-top:12px'>要换成别的版本，在下面选；今天还没有的，页面中间会有上传框。</div>",
-                    unsafe_allow_html=True)
-    st.session_state["_nv_fpanel"] = panel
+    simple_header(W.name(title), meta["section"],meta["makes"])
+    return_slot = st.container()
+    needs=needs_status(title)
+    ready=sum(e is not None for _,e,_ in needs)
+    with st.expander(f"文件与使用说明　·　已找到 {ready} / {len(needs)} 类", expanded=False):
+        if meta.get("tip"):
+            st.info(meta["tip"])
+        st.dataframe([{"需要的文件":n, "今日最新":e["name"] if e else "未上传", "来源":how}
+                      for n,e,how in needs], hide_index=True,width="stretch")
+    sec("准备数据")
+    return return_slot
 
 
 def fill_status_pill(title):
-    slot = st.session_state.get("_nv_pill")
-    if slot is not None and title in STEP_ORDER:
-        slot.markdown(_status_pill(title), unsafe_allow_html=True)
+    pass
 
 
 def simple_header(title, crumb="", sub=""):
@@ -932,7 +919,8 @@ def page_footer(title, pages):
     if nxt and nxt in pages:
         _, c = st.columns([2, 1])
         with c, st.container(key="nvnext"):
-            st.page_link(pages[nxt], label=f"下一步：{nxt}", icon=":material/arrow_forward:")
+            import workflow as W
+            st.page_link(pages[nxt], label=f"下一步：{W.name(nxt)}", icon=":material/arrow_forward:")
 
 
 # ───────────────────────── 运行记录 ─────────────────────────
@@ -944,12 +932,14 @@ def record_run(report):
     entry = {"ts": t.isoformat(timespec="seconds"), "day": t.strftime("%Y-%m-%d"), "who": who,
              "tool": report.tool_name, "status": status, "n_check": len(report.checks),
              "n_block": len(report.blocked), "titles": titles[:8]}
+    import workflow as W
+    job=st.session_state.get("_job")
+    entry.update(job or {"id":W.uid()})
+    entry["titles"]=titles
+    entry["fixes"]=[getattr(i,"fix","") for i in report.blocked+report.checks]
+    entry["summary"]=[i.title+" "+i.message for i in getattr(report,"dones",[])]
     with _lock:
         log = _store()["runlog"]
-        for e in reversed(log[-30:]):
-            if (e["who"], e["tool"], e["status"], e["titles"]) == (who, entry["tool"], status, entry["titles"]) and \
-                    (t - datetime.fromisoformat(e["ts"])).total_seconds() < 600:
-                return
         log.append(entry)
         nv_store.save_run(entry)       # 另存一份到 Lark，重启不丢
         try:
