@@ -108,6 +108,11 @@ def ledger(kind,day,moves):
         W.save_result(f"出入库明细_{kind}_{day}.csv",moves.to_csv(index=False).encode("utf-8-sig"))
 
 
+def _n(v):
+    """还没登记的格子显示「—」，不显示英文 None。"""
+    return "—" if v is None else str(v)
+
+
 def activity():
     events=W.notes()
     st.subheader("活动巡检记录")
@@ -117,7 +122,7 @@ def activity():
     for name in names:
         last=W.latest("promo:"+name,events)
         d=last["data"] if last else {}
-        rows.append({"活动":name,"应查":d.get("total"),"已查":d.get("checked"),"异常":d.get("errors"),
+        rows.append({"活动":name,"应查":_n(d.get("total")),"已查":_n(d.get("checked")),"异常":_n(d.get("errors")),
                      "状态":d.get("status","未开始"),"负责人":last["who"] if last else "","时间":last["ts"][11:16] if last else ""})
     st.dataframe(rows,hide_index=True,width="stretch")
     with st.form("promo_log"):

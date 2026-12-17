@@ -51,8 +51,14 @@ checks = [
 _st_ok, _st_msg = nv_store.check()
 checks.append(("数据存档（Lark）", _st_ok, _st_msg))
 checks.append(("Lark 群机器人（LARK_ALERT_WEBHOOK）", _has("LARK_ALERT_WEBHOOK"), "首页「发到 Lark 群」要用；不配就不会发"))
+# 12-17：全部配好时收成一行，点开再看明细；有没配的就直接摊开
+_n_ok = sum(1 for _, ok, _ in checks if ok)
+_box = (st.expander(f"✓ 全部 {len(checks)} 项都已配好（点开看明细）", expanded=False) if _n_ok == len(checks)
+        else st.container())
+if _n_ok < len(checks):
+    st.caption(f"{_n_ok} / {len(checks)} 项已配好。")
 for name, ok, why in checks:
-    st.markdown(f"<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg {'ok' if ok else 'idle'}'>"
+    _box.markdown(f"<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg {'ok' if ok else 'idle'}'>"
                 f"{'已配好' if ok else '没配'}</span><span class='t'>{C.esc(name)}<br>"
                 f"<span class='nv-s' style='font-weight:400'>{C.esc(why)}</span></span></div></div>", unsafe_allow_html=True)
 

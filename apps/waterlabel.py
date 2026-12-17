@@ -1,5 +1,3 @@
-import workflow as W
-import operations as O
 """
 NailVesta 发货系统（两阶段工作流）
 ========================================================
@@ -42,6 +40,9 @@ NailVesta 发货系统（两阶段工作流）
     修复：load_lark_data 中强制 Order ID / 电话 / Tracking 列为 str，
           并统一清洗空值与 Handle 尾随空格。
 """
+import workflow as W
+import operations as O
+
 
 # 计算部分在 waterlabel_rules.py（12-07 拆分，内容原样搬过去）。这里只放页面。
 from waterlabel_rules import (  # noqa: F401

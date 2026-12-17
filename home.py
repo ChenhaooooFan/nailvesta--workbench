@@ -123,6 +123,7 @@ with st.container(key="priority"):
     a,b=st.columns([3,1],vertical_alignment="center")
     if next_step:
         missing=[n for n,e,_ in C.needs_status(next_step) if not e]
+        a.caption(f"下一步 · 第 {C.STEP_ORDER.index(next_step)+1} 步")
         a.subheader(W.name(next_step)+"　·　"+states[next_step])
         a.write(("待准备　"+"、".join(missing)) if missing else C.PAGE_META[next_step]["makes"])
         b.page_link(PAGES[next_step],label="打开任务",icon=":material/arrow_forward:")
@@ -133,14 +134,20 @@ left,right=st.columns([1.45,1],gap="medium")
 with left,st.container(border=True,key="day_tasks"):
     st.subheader(f"今日任务　{len(done)} / {len(states)}")
     st.progress(len(done)/len(states))
-    for title, status in states.items():
-        e=step_state(title)
-        a,b=st.columns([1.6,1],vertical_alignment="center")
-        a.page_link(PAGES[title],label=W.name(title),icon=C.NAV_ICON.get(title))
-        color="green" if status in W.END else "red" if status=="无法完成" else "orange" if status in ("待核对","需要重算") else "gray"
-        b.markdown(f":{color}-badge[{status}]")
-        if e:
-            a.caption(e["ts"][11:16]+"　"+e["who"])
+    # 12-17：分「订单履约 / 库存」两组、每步带序号；状态按颜色分：灰 等待文件 · 蓝 能做了/做了一半 · 橙 要核对 · 红 做不了 · 绿 完成
+    for gi,(group,titles) in enumerate([("订单履约",C.STEP_ORDER[:5]),("库存",C.STEP_ORDER[5:])]):
+        n_done=sum(states[t] in W.END for t in titles)
+        st.markdown(f"<div class='nv-tg'>{group}<span>{n_done} / {len(titles)}</span></div>",unsafe_allow_html=True)
+        for title in titles:
+            status=states[title]
+            e=step_state(title)
+            a,b=st.columns([1.6,1],vertical_alignment="center")
+            a.page_link(PAGES[title],label=f"{C.STEP_ORDER.index(title)+1}　{W.name(title)}",icon=C.NAV_ICON.get(title))
+            color=("green" if status in W.END else "red" if status=="无法完成" else "orange" if status in ("待核对","需要重算")
+                   else "gray" if status=="等待文件" else "blue")
+            b.markdown(f":{color}-badge[{status}]")
+            if e:
+                a.caption(e["ts"][11:16]+"　"+e["who"])
 with right,st.container(border=True,key="day_files"):
     st.subheader("今日文件")
     if not files and log_today:
@@ -160,11 +167,23 @@ with right,st.container(border=True,key="day_files"):
     for e in reversed(log_today[-3:]):
         st.caption(f"{e['ts'][11:16]}　{e['who']}　·　{e['tool']}")
     st.page_link(PAGES["交接班"],label="查看交接",icon=":material/assignment_ind:")
-C.sec("需要处理")
-st.page_link(PAGES["异常中心"],label="分配负责人、查看处理进度",icon=":material/rule:")
+# 12-17：低库存预警从下面的标签页挪到右栏，打开首页就能看到
+with right,st.container(border=True,key="day_low"):
+    st.subheader("低库存预警")
+    X.low_stock()
+
+
 def request_check():
     st.session_state["_check_tables"]=True
-st.button("检查特殊订单与库存表",on_click=request_check,disabled="库存表" not in tabs_today)
+
+
+# 12-17：「需要处理」标题、去异常中心、检查特殊订单按钮放在同一行
+with st.container(key="nv_needs_head"):
+    h1,h2,h3=st.columns([0.7,2.3,1.2],vertical_alignment="center")
+    h1.markdown("<div class='nv-h2' style='margin:0'>需要处理</div>",unsafe_allow_html=True)
+    h2.page_link(PAGES["异常中心"],label="分配负责人、查看处理进度",icon=":material/report:")
+    h3.button("检查特殊订单与库存表",on_click=request_check,disabled="库存表" not in tabs_today,
+              help="今天传了库存表才能检查" if "库存表" not in tabs_today else None,width="stretch")
 _css = []
 _bdg = ("font-size:12px;font-weight:700;width:68px;padding:2px 0;text-align:center;border-radius:99px;flex:none;line-height:1.5;")
 _tone = {"bad": "background:var(--nv-bad);color:#fff", "warn": "background:var(--nv-warnbg);color:var(--nv-warn)",
@@ -196,10 +215,8 @@ with (st.container(key="nvlist_home") if (alerts or special) else contextlib.nul
 st.markdown("<style>" + "".join(_css) + "</style>", unsafe_allow_html=True)
 
 # ───────────────────────── 更多：低库存 · 交接班 · 对比 · 发群 ─────────────────────────
-st.markdown("<div class='nv-h2'>更多<span class='nv-s'>低库存预警、交接班、和上个工作日比、发到 Lark 群</span></div>", unsafe_allow_html=True)
-_t1, _t2, _t3, _t4 = st.tabs(["低库存预警", "交接班", "和上个工作日比", "发到 Lark 群"])
-with _t1:
-    X.low_stock()
+st.markdown("<div class='nv-h2'>更多<span class='nv-s'>交接班、和上个工作日比、发到 Lark 群</span></div>", unsafe_allow_html=True)
+_t2, _t3, _t4 = st.tabs(["交接班", "和上个工作日比", "发到 Lark 群"])
 with _t2:
     X.handoff(log_today)
 with _t3:
@@ -207,30 +224,4 @@ with _t3:
 with _t4:
     X.lark_alert(alerts, len(done), len(C.STEP_ORDER))
 
-# ───────────────────────── 搜索 ─────────────────────────
-C.sec("在今天的表里找")
-q = st.text_input("搜索", placeholder="款名 / SKU / 订单号 / 达人名，比如 Golden Hour、NOJ046、5779…",
-                  label_visibility="collapsed").strip()
-if q:
-    ql = q.lower()
-    hit_any = False
-    if special:
-        mv = pd.DataFrame([m for r in special[0] for m in r.moves])
-        if len(mv):
-            m = mv[mv.astype(str).apply(lambda s: s.str.lower().str.contains(re.escape(ql))).any(axis=1)]
-            if len(m):
-                hit_any = True
-                st.markdown(f"**今天特殊订单的加减里：{len(m)} 条**（正数加回，负数扣减）")
-                st.dataframe(m.astype(str), hide_index=True, width="stretch")
-    for k, v in tabs_today.items():
-        df = v["df"]
-        m = df[df.astype(str).apply(lambda s: s.str.lower().str.contains(re.escape(ql))).any(axis=1)]
-        if len(m):
-            hit_any = True
-            keep = [c for c in m.columns if m[c].astype(str).str.strip().ne("").any()][:12]
-            with st.expander(f"{C.FILE_KINDS[k]['short']}：{len(m)} 行", expanded=len(m) <= 5):
-                st.dataframe(m[keep].head(200), width="stretch")
-    if not hit_any:
-        st.caption("今天的表里没找到。" + ("" if tabs_today else "（今天还没有任何表。）"))
-else:
-    C.hint("在今天所有的表和加减明细里找。")
+# 12-17：底部的「在今天的表里找」去掉了，和左栏最上面的搜索框重复；搜索结果照旧显示在页面最上面。

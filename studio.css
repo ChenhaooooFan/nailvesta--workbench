@@ -74,3 +74,24 @@ section[data-testid=stSidebar]{border-right:1px solid var(--nv-line)}
 /* 12-17：上传框压扁一点（以前一个框接近 70px 高，B4 这种 4 个框的页面要往下翻一屏才到运行按钮） */
 [data-testid="stMain"] [data-testid="stFileUploaderDropzone"]{padding:8px 12px !important;min-height:0}
 [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] button{padding:4px 12px;min-height:34px}
+
+/* 12-17 页面整理第二轮 */
+/* 首页「今日任务」分组小标题 */
+.nv-tg{display:flex;justify-content:space-between;align-items:center;margin:10px 0 2px;padding:0 2px;font-size:12px;font-weight:700;
+  letter-spacing:.04em;color:var(--nv-muted)}
+.nv-tg span{font-weight:600}
+.st-key-day_low{background:#fff;border-radius:14px!important;box-shadow:0 2px 6px #10182804;margin-top:4px}
+.st-key-nv_needs_head{margin-top:18px}
+/* 工具页顶部：任务交接 / 文件与使用说明 并排成一行 */
+.st-key-nv_ph_row [data-testid=stExpander] summary{padding-top:6px;padding-bottom:6px}
+/* 窄屏（手机）：首页任务列表收紧，数字卡变小 */
+@media(max-width:640px){
+  .st-key-day_tasks [data-testid=stCaptionContainer]{display:none}
+  .st-key-day_tasks [data-testid=stPageLink-NavLink]{padding-top:2px;padding-bottom:2px;min-height:0}
+  .st-key-day_tasks{gap:4px!important}
+  .st-key-day_tasks .nv-tg{margin:12px 0 0;padding-bottom:14px}
+  .st-key-day_tasks h3{font-size:18px}
+  .st-key-priority{padding:14px 16px}
+  .nv-kc{padding:10px 12px!important}
+  .nv-kc b{font-size:22px!important}
+}

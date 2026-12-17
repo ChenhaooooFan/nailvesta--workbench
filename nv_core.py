@@ -891,10 +891,11 @@ def sidebar(pages, current):
         ("库存管理",["库存概览",*STEP_ORDER[5:7],"Bundle 库存扣减",*STEP_ORDER[7:]]),
         ("商品与营销",["商品资料库","新款拣货程序更新","链接排序","促销巡检"]),
         ("团队",["运行记录","交接班","设置"])]
+    # 12-17：首页只展开「工作空间」和「订单履约」，其它分组收起（以前全部展开，左栏要往下滚）
     with st.sidebar:
         with st.container(key="nvnav_groups"):
             for group,titles in groups:
-                with st.expander(group,expanded=group=="工作空间" or current in titles or current=="今日工作台"):
+                with st.expander(group,expanded=group=="工作空间" or current in titles or (current=="今日工作台" and group=="订单履约")):
                     for title in titles:
                         if title not in pages:
                             continue
@@ -963,15 +964,17 @@ def page_header(title, pages):
     if not meta:
         return
     simple_header(W.name(title), meta["section"],meta["makes"])
-    return_slot = st.container()
+    # 12-17：「任务交接」「文件与使用说明」并排成一行，去掉下面空着的「准备数据」标题，上传框往上提
+    with st.container(key="nv_ph_row"):
+        c1, c2 = st.columns(2, gap="small")
+    return_slot = c1.container()
     needs=needs_status(title)
     ready=sum(e is not None for _,e,_ in needs)
-    with st.expander(f"文件与使用说明　·　已找到 {ready} / {len(needs)} 项", expanded=False):
+    with c2.expander(f"文件与使用说明　·　已找到 {ready} / {len(needs)} 项", expanded=False):
         if meta.get("tip"):
             st.info(meta["tip"])
         st.dataframe([{"需要的文件":n, "今日最新":e["name"] if e else "未上传", "来源":how}
                       for n,e,how in needs], hide_index=True,width="stretch")
-    sec("准备数据")
     return return_slot
 
 
