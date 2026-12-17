@@ -6,17 +6,17 @@ toolbarMode = "minimal"
 
 [theme]
 base = "light"
-primaryColor = "#B4305F"
-backgroundColor = "#FCF4F6"
+primaryColor = "#B83765"
+backgroundColor = "#F7F8FA"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#2B2024"
-borderColor = "#E7D2D9"
+textColor = "#20242D"
+borderColor = "#E2E6ED"
 baseRadius = "medium"
 showWidgetBorder = true
 
 [theme.sidebar]
-backgroundColor = "#45202F"
-secondaryBackgroundColor = "#55293D"
-textColor = "#F9EAEF"
-primaryColor = "#F5A9C3"
-borderColor = "#5E3044"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F8FA"
+textColor = "#20242D"
+primaryColor = "#B83765"
+borderColor = "#EAECF0"
