@@ -504,8 +504,8 @@ def lark_token():
 # ───────────────────────── 共享存储 ─────────────────────────
 # 12-07：服务器重启会清空本地文件，所以运行记录 / 对账数 / 今日文件 / 设置都另存一份到 Lark（nv_store），
 # 程序重启后第一次打开时从 Lark 读回来。Lark 连不上时退回读本地（和以前一样）。
-@st.cache_resource(show_spinner="正在从 Lark 读回今天的文件和运行记录…")
-def _store():
+@st.cache_resource(max_entries=2, show_spinner="正在从 Lark 读回今天的文件和运行记录…")
+def _daily_store(workday):
     log = []
     try:
         with open(RUNLOG_FILE, encoding="utf-8") as f:
@@ -527,7 +527,7 @@ def _store():
         e["at"] = e["at"].astimezone(LA)
         files.setdefault(e["kind"], []).append(e)
 
-    for e in archive.entries(today()):
+    for e in archive.entries(workday):
         if e["kind"] != "运行结果":
             try:
                 register(archive.read(e))
@@ -554,14 +554,20 @@ def _store():
             nv_store._mark(False, str(e)[:300])
         try:
             known = [archive.identity(e) for group in files.values() for e in group]
-            known.extend(archive.identity(e) for e in archive.entries(today()) if e["kind"]=="运行结果")
-            for e in nv_store.load_files(today(), failures, known):
+            known.extend(archive.identity(e) for e in archive.entries(workday) if e["kind"]=="运行结果")
+            for e in nv_store.load_files(workday, failures, known):
                 register(e)
         except Exception as e:
             failures.append("无法连接云端文件存档，请在文件中心重试。")
             nv_store._mark(False, str(e)[:300])
     return {"failures": failures, "runlog": log[-3000:], "files": files, "metrics": mets}
 
+
+def _store():
+    # Refresh the shared snapshot when the LA business day changes.
+    return _daily_store(today())
+
+_store.clear = _daily_store.clear
 
 # ───────────────────────── 认文件 ─────────────────────────
 def _csv_df(raw):
