@@ -50,6 +50,17 @@ class ArchiveRecovery(unittest.TestCase):
         self.assertEqual(len(archive.entries("2026-11-15")),2)
         self.assertFalse(C.files_today())
 
+    def test_empty_filter_fallback(self):
+        sample=self.sample()
+        nv_store.save_file(sample)
+        nv_store.save_file(self.sample(day="2026-11-14"))
+        nv_store.flush()
+        original=nv_store._list
+        with patch.object(nv_store, "_list", side_effect=lambda table,day=None: [] if day else original(table)):
+            files=nv_store.load_files(sample["day"], [])
+        self.assertEqual(len(files),1)
+        self.assertEqual(files[0]["day"],sample["day"])
+
     def test_restart(self):
         C.put_file("库存表","input.csv","SKU编码,当前库存\nABC001-S,12\n".encode())
         W.note("handoff",memo="test")

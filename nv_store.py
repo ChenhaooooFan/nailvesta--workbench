@@ -240,10 +240,20 @@ def load_metrics(days):
     return mets
 
 
+_archive_health = {}
+
 def load_files(day, failures=None, known=()):
     from datetime import datetime
     out, seen = [], set(known)
-    for f in _list("files", day):
+    records = _list("files", day)
+    if not records:
+        # Lark may return an empty filtered page without a filter error.
+        # Only consider rows explicitly matching this LA day.
+        all_rows = _list("files")
+        records = [row for row in all_rows if _txt(row.get("日期")).strip() == day]
+        if not records and failures is not None:
+            _archive_health[day] = (len(all_rows), sum(bool(r.get("文件")) for r in all_rows))
+    for f in records:
         try:
             meta = json.loads(_txt(f.get("附加信息")) or "{}")
             e = {"kind": _txt(f.get("类型")), "name": _txt(f.get("文件名")), "md5": _txt(f.get("MD5")),

@@ -143,6 +143,12 @@ with left,st.container(border=True,key="day_tasks"):
             a.caption(e["ts"][11:16]+"　"+e["who"])
 with right,st.container(border=True,key="day_files"):
     st.subheader("今日文件")
+    if not files and log_today:
+        import nv_store
+        st.warning("今天已有运行记录，但未恢复原件。请勿重复扣减库存。")
+        if DAY in nv_store._archive_health:
+            total,attached=nv_store._archive_health[DAY]
+            st.caption(f"Lark 文件表可见 {total} 条历史记录，含附件 {attached} 条，今天匹配 0 条。请检查原件及应用写入权限。")
     import file_ui
     file_ui.upload()
     for f in files[:5]:
