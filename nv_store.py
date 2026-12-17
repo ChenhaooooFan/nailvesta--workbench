@@ -11,6 +11,7 @@
 # 写入在后台线程里做，Lark 慢或出错都不会卡住页面；出错时本地照常工作，「设置」页能看到状态。
 # 只负责存取，不碰任何计算逻辑。
 import json
+import archive
 import queue
 import threading
 import time
@@ -23,7 +24,7 @@ import nv_lark
 _DEFAULT_BASE = "Iw67bMcpca4pmOszd1QlgZnjgVe"
 TABLES = {"runlog": "tblJTZeXcQCievGr", "metrics": "tblNtEQAUXD9lBZp",
           "files": "tblTRgH91rWhZ7S9", "settings": "tbl6tsvVMEXbt0Zw"}
-MAX_FILE = 20 * 1024 * 1024          # Lark 一次上传最大 20MB，再大的只存在本地
+MAX_FILE = 20 * 1024 * 1024          # Lark 一次上传最大 20MB，大文件分块写入同一记录
 
 _status = {"ok": None, "err": "", "at": 0.0, "queued": 0}
 _tok = {"v": "", "exp": 0.0}
@@ -46,7 +47,7 @@ def enabled() -> bool:
 
 
 def status() -> dict:
-    return dict(_status, queued=_q.qsize())
+    return dict(_status, queued=_q.unfinished_tasks)
 
 
 def _mark(ok: bool, err: str = ""):
@@ -177,13 +178,29 @@ def save_metric(day, tool, md5, data):
 
 def save_file(e: dict):
     """e：nv_core.put_file 里的那条（kind/name/raw/md5/at/day/who/source/meta）。"""
+    cloud = enabled()
+    archive.save(e, "等待同步" if cloud else "仅本机")
+    if not cloud:
+        return
+
     def job():
-        fields = {"文件名": e["name"], "日期": e["day"], "类型": e["kind"], "MD5": e["md5"],
-                  "时间": e["at"].isoformat(timespec="seconds"), "谁": e["who"], "来源": e["source"],
-                  "附加信息": json.dumps(e.get("meta") or {}, ensure_ascii=False, default=str)}
-        if len(e["raw"]) <= MAX_FILE:
-            fields["文件"] = [{"file_token": _upload(e["name"], e["raw"])}]
-        _create("files", fields)
+        try:
+            pieces = []
+            for start in range(0, len(e["raw"]), MAX_FILE):
+                name = e["name"] if len(e["raw"]) <= MAX_FILE else f"nv-{e['md5']}-{start // MAX_FILE:04d}.bin"
+                pieces.append(_upload(name, e["raw"][start:start+MAX_FILE]))
+            meta = dict(e.get("meta") or {})
+            if len(pieces)>1:
+                meta["_parts"]=pieces
+            fields = {"文件名": e["name"], "日期": e["day"], "类型": e["kind"], "MD5": e["md5"],
+                      "时间": e["at"].isoformat(), "谁": e["who"], "来源": e["source"],
+                      "附加信息": json.dumps(meta, ensure_ascii=False, default=str),
+                      "文件": [{"file_token": token} for token in pieces]}
+            _create("files", fields)
+            archive.mark(e, "已写入云端")
+        except Exception:
+            archive.mark(e, "同步失败")
+            raise
     _submit(job)
 
 
@@ -223,25 +240,33 @@ def load_metrics(days):
     return mets
 
 
-def load_files(day):
-    """今天存过的文件（含文件内容）。返回 [dict(kind,name,raw,md5,at,day,who,source,meta)]，按时间先后。"""
+def load_files(day, failures=None, known=()):
     from datetime import datetime
-    out, seen = [], set()
+    out, seen = [], set(known)
     for f in _list("files", day):
-        att = f.get("文件") or []
-        md5 = _txt(f.get("MD5"))
-        if not att or md5 in seen:
-            continue
         try:
-            raw = _download(att[0]["file_token"])
-            out.append({"kind": _txt(f.get("类型")), "name": _txt(f.get("文件名")), "raw": raw, "md5": md5,
-                        "at": datetime.fromisoformat(_txt(f.get("时间"))), "day": day, "who": _txt(f.get("谁")),
-                        "source": _txt(f.get("来源")), "meta": json.loads(_txt(f.get("附加信息")) or "{}")})
-            seen.add(md5)
-        except Exception as e:  # noqa: BLE001
-            _mark(False, str(e)[:300])
-    out.sort(key=lambda e: e["at"])
-    return out
+            meta = json.loads(_txt(f.get("附加信息")) or "{}")
+            e = {"kind": _txt(f.get("类型")), "name": _txt(f.get("文件名")), "md5": _txt(f.get("MD5")),
+                 "at": datetime.fromisoformat(_txt(f.get("时间"))), "day": day, "who": _txt(f.get("谁")),
+                 "source": _txt(f.get("来源")), "meta": meta}
+            key = archive.identity(e)
+            if key in seen:
+                continue
+            att = [a["file_token"] for a in f.get("文件") or []]
+            parts = meta.pop("_parts", att)
+            if not parts or sorted(att)!=sorted(parts):
+                raise ValueError("仅有记录或分块不全，请重新提供原文件")
+            e["raw"] = b"".join(_download(token) for token in parts)
+            archive.verify(e)
+            archive.save(e, "已从云端校验")
+            out.append(e)
+            seen.add(key)
+        except Exception as exc:
+            msg = _txt(f.get("文件名")) + " · " + (str(exc) if isinstance(exc, ValueError) else "附件恢复失败")
+            if failures is not None:
+                failures.append(msg)
+            _mark(False, msg[:300])
+    return sorted(out, key=lambda e:e["at"])
 
 
 def load_settings():
@@ -257,9 +282,9 @@ def load_settings():
 def check():
     """设置页用：现在能不能读写数据存档。返回 (能不能, 说明)。"""
     if not enabled():
-        return False, "Secrets 里没有 LARK_APP_ID / LARK_APP_SECRET，只能存在服务器上（重启会丢）"
+        return False, "Secrets 里没有 LARK_APP_ID / LARK_APP_SECRET，仅保存在本机，更换服务器后可能丢失"
     try:
         _list("settings")
-        return True, "已连上 Lark「NailVesta 中台工作台 · 数据存档」，重启不会丢"
+        return True, "Lark 配置可读，文件同步状态请在文件中心逐份核对"
     except Exception as e:  # noqa: BLE001
         return False, f"连不上数据存档：{e}。如果 Secrets 里的 Lark 应用不是建表的那个，要在 Lark 里把它加为表格协作者（可编辑）。"

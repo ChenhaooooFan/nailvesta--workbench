@@ -6,6 +6,9 @@ from datetime import date
 
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import ranking_ui
 
 import link_sort_rules as L
 import nv_core as C
@@ -24,7 +27,29 @@ C.hint("只算 TikTok 订单；排除取消单、整单 0 元的达人样品单�
        "能入选 = 美甲款且「主推中 / 在售中」，待下架按各链接规则；待上架、已下架不入选。")
 
 if not (cat_file and ord_file):
-    st.stop()
+    stop_page()
+
+mode = st.radio("这次是", ["每周更新（用年度存档）", "每月更新（传的是全年 All order，重建年度榜）"], key="ls_bs_mode",
+                horizontal=True)
+monthly = mode.startswith("每月")
+archive = None
+if not monthly:
+    af = st.file_uploader("年度存档 Excel（上次每月更新时下载的）", type=["xlsx"], key="ls_bs_arc")
+
+c1, c2 = st.columns([1, 2])
+auth = c1.checkbox("本次已授权：不足 100 款时从销量第 51 名起补足", key="ls_dw_auth")
+who = c2.text_input("授权人", key="ls_dw_who", disabled=not auth)
+if auth and not who.strip():
+    st.warning("填上授权人才会补足。")
+
+if not C.run_button("生成链接排序", 运行日=run,模式=mode,授权人=who):
+    stop_page()
+if not monthly:
+    if af is not None:
+        try:
+            archive = L.read_archive(af.getvalue())
+        except ValueError as e:
+            st.error(str(e))
 
 try:
     catalog = L.load_catalog(L.read_table(cat_file.getvalue(), cat_file.name))
@@ -34,11 +59,11 @@ try:
     orders = L.load_orders(tables, catalog)
 except ValueError as e:
     st.error(str(e))
-    st.stop()
+    stop_page()
 
 if orders.first_day is None:
     st.error("订单表里没有有效订单（全是取消单或 0 元单？）。")
-    st.stop()
+    stop_page()
 
 today = run if isinstance(run, date) else C.now_la().date()
 results = {}
@@ -57,10 +82,10 @@ def show(res: L.Result, key: str):
         else:
             with st.expander(f"⚠️ {title}（{len(df)}）"):
                 st.dataframe(df, hide_index=True, width="stretch")
-    st.download_button(f"下载 {res.link} 排序 Excel", data=L.to_xlsx(res, SHEETS[res.link]),
+    W.download(st, f"下载 {res.link} 排序 Excel", data=L.to_xlsx(res, SHEETS[res.link]),
                        file_name=f"{res.link.replace(' & ', '_').replace(' ', '_')}_排序_{today:%Y%m%d}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary",
-                       key=f"ls_dl_{key}")
+                       on_click="ignore", key=f"ls_dl_{key}")
     sty = res.table.style.format(precision=2)
     if res.highlight_col and res.highlight_col in res.table.columns:
         sty = sty.apply(lambda r: ["background-color:#FFF2CC" if r[res.highlight_col] == res.highlight_val else ""
@@ -71,41 +96,28 @@ def show(res: L.Result, key: str):
             continue
         with st.expander(f"{name}（{len(df)}）"):
             st.dataframe(df, hide_index=True, width="stretch")
+    with st.expander("拖动调序、锁定位置与上次对比"):
+        ranking_ui.adjust(res,key,SHEETS[res.link],st.session_state["_job"]["id"])
     with st.expander("核对说明"):
         st.dataframe(pd.DataFrame([("状态", res.status)] + res.notes, columns=["项目", "内容"]),
                      hide_index=True, width="stretch")
 
 
+ranking_ui.analysis(catalog,orders,today,L.read_table(cat_file.getvalue(),cat_file.name))
 tabs = st.tabs(TAB_NAMES)
 
 with tabs[0]:
-    mode = st.radio("这次是", ["每周更新（用年度存档）", "每月更新（传的是全年 All order，重建年度榜）"], key="ls_bs_mode",
-                    horizontal=True)
-    monthly = mode.startswith("每月")
-    archive = None
-    if not monthly:
-        af = st.file_uploader("年度存档 Excel（上次每月更新时下载的）", type=["xlsx"], key="ls_bs_arc")
-        if af is not None:
-            try:
-                archive = L.read_archive(af.getvalue())
-            except ValueError as e:
-                st.error(str(e))
     res, new_arc = L.best_seller(catalog, orders, today, archive=archive, monthly=monthly)
     results["Best Seller"] = res
     if new_arc is not None:
         C.hint(f"年度榜已按全年订单重建（{C.esc(new_arc.meta['年度范围'])}）。"
                "<b>下载年度存档保存好</b>，下个月更新前每周做 Best Seller 都要把它一起传上来。", fold=False)
-        st.download_button("下载年度存档 Excel", data=L.archive_to_xlsx(new_arc),
+        W.download(st, "下载年度存档 Excel", data=L.archive_to_xlsx(new_arc),
                            file_name=f"BestSeller_年度存档_{today:%Y%m%d}.xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="ls_bs_arc_dl")
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore", key="ls_bs_arc_dl")
     show(res, "bs")
 
 with tabs[1]:
-    c1, c2 = st.columns([1, 2])
-    auth = c1.checkbox("本次已授权：不足 100 款时从销量第 51 名起补足", key="ls_dw_auth")
-    who = c2.text_input("授权人", key="ls_dw_who", disabled=not auth)
-    if auth and not who.strip():
-        st.warning("填上授权人才会补足。")
     results["Dreamwear"] = L.dreamwear(catalog, orders, today, authorized=bool(auth and who.strip()),
                                        approver=who.strip())
     show(results["Dreamwear"], "dw")

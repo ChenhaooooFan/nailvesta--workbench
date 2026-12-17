@@ -10,6 +10,7 @@ import inv_rules as R
 import nv_core as C
 import nv_lark
 import home_extras as X
+import workflow as W
 
 now = C.now_la()
 T, Y = now.date(), now.date() - timedelta(days=1)
@@ -24,7 +25,9 @@ def step_state(title):
     return C.step_state(title, log_today)
 
 
-next_step = next((t for t in C.STEP_ORDER if not step_state(t)), None)
+events=W.notes()
+states={t:W.state(t,events) for t in C.STEP_ORDER}
+next_step=next((t for t in C.STEP_ORDER if states[t] not in W.END),None)
 
 # ───────────────────────── 特殊订单预算 ─────────────────────────
 tabs_today = C.tables_today()
@@ -43,7 +46,7 @@ def _special():
 
 
 try:
-    special = _special()
+    special = _special() if st.session_state.pop("_check_tables",False) else None
 except Exception as e:  # noqa: BLE001
     special = None
     st.warning(f"用今天的表预算特殊订单时出错：{e}")
@@ -57,6 +60,8 @@ for e in log_today:
 tool_page = {t: title for title, m in C.PAGE_META.items() for t in m["tools"]}
 for tool, e in latest_run.items():
     pg = tool_page.get(tool)
+    if pg and states.get(pg) in W.END:
+        continue
     who = f"{e['ts'][11:16]} {e['who']}"
     if e["status"] == "bad":
         alerts.append(("bad", "不能用", f"{pg or tool}：结果不能直接用", "；".join(e["titles"][:2]) + f" · {who}", pg))
@@ -102,58 +107,58 @@ alerts.sort(key=lambda a: ("bad", "warn", "idle", "ok").index(a[0]))
 
 probs = pd.DataFrame([p for r in special[0] for p in r.problems]) if special else pd.DataFrame()
 files = C.files_today()
-done = [t for t in C.STEP_ORDER if step_state(t)]
-
-# ───────────────────────── 页头 ─────────────────────────
-greet = "早上好" if now.hour < 12 else "下午好" if now.hour < 18 else "晚上好"
-_bd = f"<span class='bd'>{len(probs)}</span>" if len(probs) else ""
-st.markdown(
-    "<input class='nv-r' type='checkbox' id='nvc-f'><input class='nv-r' type='checkbox' id='nvc-t'>"
-    f"<div class='nv-top'><div class='tt'><div class='nv-crumb'>{now:%m/%d} 周{WEEK} · 「昨天」按 {Y:%m/%d} 算（达人换货、深达水单）</div>"
-    f"<div class='nv-h1'>{greet}{('，' + C.esc(user)) if user else ''}</div></div>"
-    "<div class='nv-ibg'>"
-    f"<label class='nv-ib' data-p='hf' for='nvc-f' title='今日文件'>{C.mi('folder')}</label>"
-    f"<label class='nv-ib' data-p='ht' for='nvc-t' title='表格体检'>{C.mi('fact_check')}{_bd}</label>"
-    "</div></div>"
-    f"<div class='nv-sub'>今天做完 {len(done)} 步，还有 {len(C.STEP_ORDER) - len(done)} 步。"
-    + ("" if user else ("先点左边栏的「用 Lark 登录」，运行记录才知道是谁做的。" if nv_lark.configured()
-                        else "先在左边栏填上你的名字，运行记录才知道是谁做的。")) + "</div>",
-    unsafe_allow_html=True)
-
-# ───────────────────────── 今天的 9 步 ─────────────────────────
-SHORT = {'TK 拣货单': 'TK 拣货', 'B4 赠品标注': 'B4 标注', '达人换货标注': '达人换货', '独立站拣货单': '独立站拣货', '水单': '水单',
-         '① 库存扣减中心': '库存扣减', 'B 链库存扣减': 'B 链扣减', '② TK 后台库存上传': 'TK 库存上传', '③ 独立站库存上传': '独立站库存'}
-_sp = []
-for _i, _t in enumerate(C.STEP_ORDER, 1):
-    _e = step_state(_t)
-    _cls = "now" if (_t == next_step) else (("ok" if _e["status"] == "ok" else _e["status"]) if _e else "")
-    _sp.append(f"<div class='nv-st {_cls}'><i>{_i}{' · 现在' if _t == next_step else ''}</i>{C.esc(SHORT.get(_t, _t))}</div>")
-st.markdown("<div class='nv-steps'>" + "".join(_sp) + "</div>", unsafe_allow_html=True)
-
-# ───────────────────────── 接下来 ─────────────────────────
-with st.container(key="nvres_home"):
+done = [t for t in C.STEP_ORDER if states[t] in W.END]
+C.simple_header("今日概览",f"运营工作台　 /　 {T:%m 月 %d 日}　周{WEEK}　 ·　洛杉矶")
+_, _, stock = X._stock_df()
+low="—"
+if stock is not None and "当前库存" in stock:
+    low=int((pd.to_numeric(stock["当前库存"],errors="coerce")<=5).sum())
+tasks=[e for e in latest_run.values() if e["status"]!="ok"]
+n_issues=sum(len(W.remaining(e,events)) for e in tasks)
+units=sum(int(v.get("件数") or 0) for v in pick.values())
+orders={o for m in pick.values() for o in m.get("orders",[])}
+C.kpis([(len(orders) or "—","TikTok 订单 · 已读批次"),(units if pick else "—","TikTok 拣货件数"),
+        (n_issues,"待核对问题","warn" if n_issues else ""),(low,"库存 ≤ 5 的 SKU")])
+with st.container(key="priority"):
+    a,b=st.columns([3,1],vertical_alignment="center")
     if next_step:
-        _needs = C.needs_status(next_step)
-        _miss = [n for n, e, _ in _needs if not e]
-        _have = [n for n, e, _ in _needs if e]
-        _sub = f"第 {C.step_no(next_step)} 步 · 做完会得到：{C.PAGE_META[next_step]['makes']}"
-        _sub2 = ("文件都齐了。" if not _miss else
-                 (f"已有 {'、'.join(_have[:3])}{'…' if len(_have) > 3 else ''}，" if _have else "")
-                 + f"还缺 {'、'.join(_miss[:3])}{' 等 ' + str(len(_miss)) + ' 份' if len(_miss) > 3 else ''}（到那一页可以直接传）。")
-        a, b = st.columns([3.2, 1], vertical_alignment="center")
-        a.markdown(f"<div class='nv-res'><div class='nv-ri go'>{C.mi('arrow_forward')}</div><div class='nv-rt'>"
-                   f"<b>接下来：{C.esc(next_step)}</b><span class='nv-s'>{C.esc(_sub)}</span><span class='nv-s'>{C.esc(_sub2)}</span></div></div>",
-                   unsafe_allow_html=True)
-        if next_step in PAGES:
-            b.page_link(PAGES[next_step], label="去做这一步", icon=":material/arrow_forward:")
+        missing=[n for n,e,_ in C.needs_status(next_step) if not e]
+        a.subheader(W.name(next_step)+"　·　"+states[next_step])
+        a.write(("待准备　"+"、".join(missing)) if missing else C.PAGE_META[next_step]["makes"])
+        b.page_link(PAGES[next_step],label="打开任务",icon=":material/arrow_forward:")
     else:
-        st.markdown(f"<div class='nv-res'><div class='nv-ri ok'>{C.mi('check')}</div><div class='nv-rt'>"
-                    f"<b>今天 {len(C.STEP_ORDER)} 步都做完了</b><span class='nv-s'>有要回头看的，见下面。</span></div></div>",
-                    unsafe_allow_html=True)
-
-# ───────────────────────── 清单：要回头看的 ─────────────────────────
-st.markdown("<div class='nv-h2'>要回头看的<span class='nv-s'>前面做过的步骤里还没核对完的，和几张表之间对不上的</span></div>",
-            unsafe_allow_html=True)
+        a.subheader("今日任务已全部确认")
+        b.page_link(PAGES["运行记录"],label="查看记录")
+left,right=st.columns([1.45,1],gap="medium")
+with left,st.container(border=True,key="day_tasks"):
+    st.subheader(f"今日任务　{len(done)} / {len(states)}")
+    st.progress(len(done)/len(states))
+    for title, status in states.items():
+        e=step_state(title)
+        a,b=st.columns([1.6,1],vertical_alignment="center")
+        a.page_link(PAGES[title],label=W.name(title),icon=C.NAV_ICON.get(title))
+        color="green" if status in W.END else "red" if status=="无法完成" else "orange" if status in ("待核对","需要重算") else "gray"
+        b.markdown(f":{color}-badge[{status}]")
+        if e:
+            a.caption(e["ts"][11:16]+"　"+e["who"])
+with right,st.container(border=True,key="day_files"):
+    st.subheader("今日文件")
+    import file_ui
+    file_ui.upload()
+    for f in files[:5]:
+        st.caption(f"{f['at']:%H:%M}　{f['who']}　·　{f['name']}")
+    st.page_link(PAGES["文件中心"],label=f"查看全部 {len(files)} 份及历史" if files else "查看历史文件",icon=":material/folder_open:")
+    st.divider()
+    st.markdown("**最近操作**")
+    if not log_today: st.caption("今天还没有运行记录。")
+    for e in reversed(log_today[-3:]):
+        st.caption(f"{e['ts'][11:16]}　{e['who']}　·　{e['tool']}")
+    st.page_link(PAGES["交接班"],label="查看交接",icon=":material/assignment_ind:")
+C.sec("需要处理")
+st.page_link(PAGES["异常中心"],label="分配负责人、查看处理进度",icon=":material/rule:")
+def request_check():
+    st.session_state["_check_tables"]=True
+st.button("检查特殊订单与库存表",on_click=request_check,disabled="库存表" not in tabs_today)
 _css = []
 _bdg = ("font-size:12px;font-weight:700;width:68px;padding:2px 0;text-align:center;border-radius:99px;flex:none;line-height:1.5;")
 _tone = {"bad": "background:var(--nv-bad);color:#fff", "warn": "background:var(--nv-warnbg);color:var(--nv-warn)",
@@ -177,9 +182,8 @@ with (st.container(key="nvlist_home") if (alerts or special) else contextlib.nul
             st.markdown("<div class='nv-lr'><div class='nv-lh' style='cursor:default'><span class='nv-bdg ok'>正常</span>"
                         "<span class='t'>表格体检：今天要算的记录都能对上库存表</span></div></div>", unsafe_allow_html=True)
         else:
-            st.markdown(f"<div class='nv-lr'><label class='nv-lh' for='nvc-t'><span class='nv-bdg warn'>{len(probs)} 条</span>"
-                        "<span class='t'>表格体检<br><span class='nv-s' style='font-weight:400'>这些记录程序算不了或者没把握，点开看是哪些</span></span>"
-                        f"{C.mi('chevron_right', 'go')}</label></div>", unsafe_allow_html=True)
+            st.warning(f"{len(probs)} 条记录需要核对")
+            st.dataframe(probs.astype(str),hide_index=True,width="stretch")
     elif not alerts:
         st.markdown("<div class='nv-fine'>" + C.mi('check_circle') + " 眼下没有要回头看的。传了文件、跑了程序之后，问题和提醒会出现在这里。</div>",
                     unsafe_allow_html=True)
@@ -196,62 +200,6 @@ with _t3:
     X.vs_yesterday(now, log_today)
 with _t4:
     X.lark_alert(alerts, len(done), len(C.STEP_ORDER))
-
-# ───────────────────────── 右边：表格体检 ─────────────────────────
-_pn = ["<div class='nv-pn' id='nvpn-t'><div class='nv-ph'>表格体检<span class='nv-s'>"
-       + (f"{len(probs)} 条" if len(probs) else "") + "</span><span class='sp'></span>"
-       f"<label class='nv-x' for='nvc-t' title='收起'>{C.mi('close')}</label></div>"]
-if not special:
-    _pn.append("<div class='nv-s' style='margin-top:14px'>今天还没有库存表，体检不了。把 Lark 产品库存表导出拖进「今日文件」就会开始。</div>")
-elif probs.empty:
-    _pn.append("<div class='nv-s' style='margin-top:14px'>今天要算的记录都能对上库存表。</div>")
-else:
-    _pn.append("<div class='nv-s' style='margin:12px 0 2px 0'>去 Lark 改（补尺码、改款名、标已打包…），改完重新导出拖进来，这里就会消失。</div>")
-    for (src, q), g in probs.groupby(["来源", "问题"], sort=False):
-        cols = [c for c in ["表第几行", "订单/记录", "款式", "尺码", "数量", "SKU"] if c in g.columns]
-        _t = re.sub(r"\s*\n\s*", " ", g[cols].astype(str).head(100).to_html(index=False, border=0, escape=True)).replace("$", "&#36;")
-        _pn.append(f"<div class='nv-prow'><i class='dot'></i><div class='pt'><b>{C.esc(src)}</b><span class='nv-s'>{C.esc(q)}</span>"
-                   f"<details><summary class='nv-s' style='cursor:pointer;margin-top:4px'>看这 {len(g)} 条</summary>"
-                   f"<div class='nv-tbw'>{_t}</div></details></div><span class='nv-s n'>{len(g)} 条</span></div>")
-_pn.append("</div>")
-st.markdown("".join(_pn), unsafe_allow_html=True)
-
-# ───────────────────────── 右边：今日文件 ─────────────────────────
-with st.container(key="nvpanel_hfiles"):
-    _rows = "".join(
-        f"<div class='nv-prow'>{C.mi('check_circle')}<div class='pt'><b>{C.esc(C.FILE_KINDS.get(e['kind'], {}).get('short', e['kind']))}</b>"
-        f"<span class='nv-s'>{C.esc(e['name'])}</span></div><span class='nv-s n'>{e['at']:%H:%M} {C.esc(e['who'])}</span></div>"
-        for e in files)
-    missing_kinds = [C.FILE_KINDS[k]["short"] for k in ["TikTok List", "产品图册", "库存表"] if not C.latest(k)]
-    st.markdown(f"<div class='nv-ph'>今日文件<span class='nv-s'>{len(files)} 份</span><span class='sp'></span>"
-                f"<label class='nv-x' for='nvc-f' title='收起'>{C.mi('close')}</label></div>" + _rows
-                + ("<div class='nv-s' style='margin-top:12px'>今天还没有：" + "、".join(missing_kinds) + "。</div>" if missing_kinds else ""),
-                unsafe_allow_html=True)
-    ups = st.file_uploader("今天的文件都可以拖到这里", type=["csv", "pdf", "xlsx", "xls"], accept_multiple_files=True,
-                           key="home_files", label_visibility="collapsed")
-    unknown, _added = [], False
-    for f in ups or []:
-        k = C.identify_file(f.name, f.getvalue())
-        if k:
-            _n0 = len(C.files_today())
-            C.put_file(k, f.name, f.getvalue())
-            _added = _added or len(C.files_today()) > _n0
-        else:
-            unknown.append(f.name)
-    C.hint("Lark 导出的表、TikTok List / Slip、独立站 Slip、产品图册、TikTok 模板、Shopify 导出……一次全拖进来，"
-           "程序自动认是什么文件，<b>每个程序打开就直接用</b>。")
-    if unknown:
-        st.warning("这些文件认不出是什么，没存：" + "、".join(unknown))
-    if C.lark_token() and nv_lark.table_links():
-        if st.button("从 Lark 读取全部表", type="primary"):
-            with st.spinner("正在从 Lark 读表…"):
-                errs = C.fetch_all_from_lark()
-            for k, m in errs.items():
-                st.error(f"{k}：{m}")
-            if not errs:
-                st.rerun()
-    if _added:          # 刚传进来的文件：重画一遍，让上面的清单和「接下来」马上用上
-        st.rerun()
 
 # ───────────────────────── 搜索 ─────────────────────────
 C.sec("在今天的表里找")

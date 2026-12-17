@@ -28,6 +28,7 @@ from typing import List, Optional
 
 import pandas as pd
 import streamlit as st
+import workflow as W
 
 
 from zoneinfo import ZoneInfo
@@ -103,17 +104,17 @@ class Report:
     def _verdict(self):
         if self.blocked:
             return "bad", "priority_high", "结果不能直接用", f"先处理下面标着「一定要改」的 {len(self.blocked)} 个问题"
+        if self.checks:
+            return "warn", "warning", f"待核对 · {len(self.checks)} 项", "核对后再使用结果"
         if self.verdict:
             return "ok", "check", self.verdict, ""
-        if self.checks:
-            return "ok", "check", "算好了", f"还有 {len(self.checks)} 件事要处理，见下面清单"
         return "ok", "check", "算好了，可以直接用", "这次没有需要处理的事"
 
     def _head_html(self):
         tone, icon, title, sub = self._verdict()
         now = datetime.now(_LA).strftime("%H:%M")
         used = st.session_state.get("_nv_used") or []
-        files = (f" · 用了 {len(used)} 份文件<label class='nv-tl' for='nvp-f'>查看 / 更换</label>" if used else "")
+        files = (f" · 用了 {len(used)} 份文件" if used else "")
         lines = [f"{html.escape(self.tool_name)} · {now} 算的{files}"]
         if sub:
             lines.insert(0, html.escape(sub))
@@ -174,7 +175,7 @@ class Report:
         st.markdown("".join(out), unsafe_allow_html=True)
         if self.n_check:
             ck = self.checklist_df()
-            st.download_button("下载这份清单（发给负责人 / 存档）", ck.to_csv(index=False).encode("utf-8-sig"),
+            W.download(st, "下载这份清单（发给负责人 / 存档）", ck.to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"{self.tool_name}_核对清单_{datetime.now(_LA):%m%d_%H%M}.csv",
                                mime="text/csv", key=f"nvr_dl_{self.tool_name}_{n}", type="tertiary", on_click="ignore")
 

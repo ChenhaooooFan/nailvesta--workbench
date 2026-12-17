@@ -15,7 +15,14 @@ FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps", "NotoSan
 
 def inputs():
     """在页面上画：订单表上传框（可选）+ 活动设置。返回 (订单表文件列表, Campaign)。"""
-    d = G.Campaign()
+    import workflow as W
+    import archive
+    from datetime import date
+    rule=W.latest("campaign",archive.events())
+    d=G.Campaign()
+    if rule:
+        cfg=rule["data"]
+        d=G.Campaign(start=date.fromisoformat(cfg["start"]),end=date.fromisoformat(cfg["end"]),threshold=Decimal(str(cfg["amount"])))
     ord_file = C.file_input("TikTok 订单表", "TikTok 订单导出表（满额送笔用；不在活动期可以不传）", key="gp_orders",
                             types=["csv", "xlsx"], optional=True)
     with st.expander(f"满额赠品设置：{d.describe()}", expanded=False):

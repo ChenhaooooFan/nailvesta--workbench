@@ -26,7 +26,7 @@ C.sec("安装检查（换电脑 / 重新部署先看这里）")
 
 def _has(k):
     try:
-        return bool(st.secrets.get(k))
+        return bool(nv_lark._st_secrets().get(k))
     except Exception:  # noqa: BLE001
         return False
 

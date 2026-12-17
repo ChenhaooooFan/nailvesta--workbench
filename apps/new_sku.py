@@ -32,6 +32,8 @@ import re
 import pandas as pd
 import requests
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
 
 import nv_core as C
 
@@ -43,7 +45,7 @@ from nv_report import Report
 # 中台工作台版：拣货程序和 sku_data.py 都在工作台仓库里。仓库名可在 Streamlit Secrets 里用 SKU_REPO 改。
 def _secret(name, default):
     try:
-        return st.secrets.get(name, default)
+        return C.nv_lark._st_secrets().get(name, default)
     except Exception:  # noqa: BLE001
         return default
 
@@ -80,7 +82,7 @@ NailVesta SKU 对照表（数据文件）
 # ============================================================================
 def get_secret(name):
     try:
-        return st.secrets.get(name)
+        return C.nv_lark._st_secrets().get(name)
     except Exception:  # noqa: BLE001
         return None
 
@@ -256,7 +258,7 @@ if _pw:
         if entered:
             st.error("密码错误")
         st.info("请输入访问密码后使用。")
-        st.stop()
+        stop_page()
 
 TOKEN = get_secret("GITHUB_TOKEN")
 
@@ -265,7 +267,7 @@ with st.expander("怎么用 / 如何配置自动提交", expanded=not TOKEN):
         f"""
 **日常使用（配置好之后）**
 1. 上传**新款明细 CSV**（含 `SKU`、`款式英文名称` 两列）。
-2. 看**本次改动**表确认无误。
+2. 点 **预览本次改动**，核对下方的改动表。
 3. 点 **确认更新并提交到 GitHub** → 完成，拣货程序会在一两分钟内自动更新。
 
 **一次性配置自动提交**（在 Streamlit：Manage app ▸ Settings ▸ Secrets 里粘贴）
@@ -298,25 +300,28 @@ allow_bad = st.checkbox("格式不标准的 SKU（如 NOX42）也照样加进去
 st.divider()
 
 if not new_csv:
-    st.stop()
+    stop_page()
+
+if not C.run_button("预览本次改动", 模式=new_mode,覆盖=overwrite):
+    stop_page()
 
 # ---- 读取仓库当前文件 + 解析 + 合并 ----
 try:
     current_code, current_sha = gh_get_file(TOKEN)
 except Exception as e:  # noqa: BLE001
     st.error(f"读取 GitHub 上的 sku_data.py 失败：{e}")
-    st.stop()
+    stop_page()
 
 try:
     new_df = parse_new_csv(new_csv)
     sku_names, old_new_skus, sizeless, b_chain = parse_sku_data(current_code)
 except Exception as e:  # noqa: BLE001
     st.error(f"{e}")
-    st.stop()
+    stop_page()
 
 if new_df.empty:
     st.warning("CSV 里没有有效的 SKU 行（SKU 和款式英文名称都要有值）")
-    st.stop()
+    stop_page()
 
 change_df, merged_names, batch_skus = diff_and_merge(new_df, sku_names, overwrite, allow_bad)
 final_new_skus = set(batch_skus) if new_mode.startswith("替换") else (set(old_new_skus) | set(batch_skus))
@@ -397,36 +402,40 @@ st.subheader("本次改动")
 st.dataframe(change_df, width="stretch", hide_index=True)
 
 # ---- 提交 / 下载 ----
-st.subheader("更新")
-col_a, col_b = st.columns([2, 1])
+@st.fragment
+def submit_preview():
+    st.subheader("更新")
+    col_a, col_b = st.columns([2, 1])
 
-with col_a:
-    disabled = (TOKEN is None) or no_change
-    if st.button("确认更新并提交到 GitHub", type="primary", disabled=disabled,
-                 width="stretch"):
-        try:
-            msg = f"自动更新 sku_data.py：新增 {n_add} 款新品（{', '.join(batch_skus)}）"
-            url = gh_put_file(TOKEN, new_code, current_sha, msg)
-            st.success("已提交到 GitHub！拣货程序会在一两分钟内自动重部署。")
-            st.markdown(f"[查看这次提交]({url})")
-            st.balloons()
-        except requests.HTTPError as e:
-            code = e.response.status_code if e.response is not None else ""
-            if code == 409:
-                st.error("提交失败：刚好有人也改了 sku_data.py。请刷新页面重新上传一次（程序会读最新的版本再合并）。")
-            elif code in (401, 403):
-                st.error("提交失败：GITHUB_TOKEN 没权限或已过期。请找管理员在 Streamlit Secrets 里换一个新的 token。")
-            else:
+    with col_a:
+        disabled = (TOKEN is None) or no_change
+        if st.button("确认更新并提交到 GitHub", type="primary", disabled=disabled,
+                     width="stretch"):
+            try:
+                msg = f"自动更新 sku_data.py：新增 {n_add} 款新品（{', '.join(batch_skus)}）"
+                url = gh_put_file(TOKEN, new_code, current_sha, msg)
+                st.success("已提交到 GitHub！拣货程序会在一两分钟内自动重部署。")
+                st.markdown(f"[查看这次提交]({url})")
+                st.balloons()
+            except requests.HTTPError as e:
+                code = e.response.status_code if e.response is not None else ""
+                if code == 409:
+                    st.error("提交失败：刚好有人也改了 sku_data.py。请刷新页面重新上传一次（程序会读最新的版本再合并）。")
+                elif code in (401, 403):
+                    st.error("提交失败：GITHUB_TOKEN 没权限或已过期。请找管理员在 Streamlit Secrets 里换一个新的 token。")
+                else:
+                    st.error(f"提交失败：{e}")
+            except Exception as e:  # noqa: BLE001
                 st.error(f"提交失败：{e}")
-        except Exception as e:  # noqa: BLE001
-            st.error(f"提交失败：{e}")
-    if TOKEN is None:
-        st.caption("（未配置 GITHUB_TOKEN，按钮不可用——请先在 Secrets 里配置，或用右侧下载手动上传）")
+        if TOKEN is None:
+            st.caption("（未配置 GITHUB_TOKEN，按钮不可用——请先在 Secrets 里配置，或用右侧下载手动上传）")
 
-with col_b:
-    st.download_button("下载 sku_data.py（备用）", data=new_code.encode("utf-8"),
-                       file_name="sku_data.py", mime="text/x-python",
-                       width="stretch")
+    with col_b:
+        W.download(st, "下载 sku_data.py（备用）", data=new_code.encode("utf-8"),
+                           file_name="sku_data.py", mime="text/x-python",
+                           on_click="ignore", width="stretch")
 
-with st.expander("预览生成的 sku_data.py"):
-    st.code(new_code, language="python", height=360)
+    with st.expander("预览生成的 sku_data.py"):
+        st.code(new_code, language="python", height=360)
+
+submit_preview()

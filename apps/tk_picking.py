@@ -22,7 +22,11 @@ from dataclasses import dataclass, field
 
 import fitz
 import pandas as pd
+import hashlib
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import nv_core as C
 
@@ -389,10 +393,10 @@ def sku_name(prefix: str) -> str:
         return "Auction 拍卖单(款式看直播记录)"
     if prefix.startswith("__EMPTY__"):
         return "❗Seller SKU 为空：" + prefix[len("__EMPTY__"):]
-    if prefix in SKU_NAMES:
-        return SKU_NAMES[prefix]
     if prefix in CATALOG_NAMES:
         return CATALOG_NAMES[prefix]
+    if prefix in SKU_NAMES:
+        return SKU_NAMES[prefix]
     return "❓未识别"
 
 
@@ -484,10 +488,15 @@ def render_header():
 def render_uploaders():
     """文件上传区,返回 (库位映射 dict, 图册是否已上传, PDF 文件)"""
     col1 = col2 = st.container()   # 12-06：不分列了
+    O.batch_upload("TikTok List")
     with col1:
         pdf_file = C.file_input("TikTok List", "TikTok List PDF（Picking List）", key="tkp_pdf", types=["pdf"])
     with col2:
         catalog_file = C.file_input("产品图册", "产品图册 CSV（有它才有库位）", key="catalog", types=["csv"], optional=True)
+
+    batch=O.batches("TikTok List",pdf_file)
+    if not pdf_file or not C.run_button("生成 TK 拣货单",批次=[(f.name,f.file_id) for f in batch]):
+        stop_page()
 
     sku_to_location = {}
     CATALOG_NAMES.clear()
@@ -517,7 +526,7 @@ def render_uploaders():
                 catalog_error = "图册缺少「SKU」或「库位」列"
         except Exception as e:
             catalog_error = f"读取图册失败: {e}"
-    return sku_to_location, bool(catalog_file) and not catalog_error, catalog_error, pdf_file
+    return sku_to_location, bool(catalog_file) and not catalog_error, catalog_error, batch
 
 
 def build_report(r: ParseResult, pivot: pd.DataFrame, has_catalog: bool, catalog_error: str) -> Report:
@@ -644,7 +653,7 @@ def render_card(rep: Report, r: ParseResult, pivot: pd.DataFrame, src_name: str 
                       "顺序和下面「拣货明细表」一致（默认按库位，从 A-01-01 顺着货架走一遍）。"
                       + ("<br>B链产品也在这份 CSV 里。" if b_chain_agg else ""))
         display = sorted_display(pivot)[["库位", "Product Name", "S", "M", "L", "Total"]]
-        st.download_button(
+        W.download(st,
             "下载拣货明细 CSV（含 B链）" if b_chain_agg else "下载产品明细 CSV",
             data=build_csv(display, b_chain_agg),
             file_name=pick_filename(src_name),
@@ -708,13 +717,38 @@ def render_b_chain(b_chain_agg: dict):
 
 def main():
     render_header()
-    sku_to_location, has_catalog, catalog_error, pdf_file = render_uploaders()
+    sku_to_location, has_catalog, catalog_error, batch = render_uploaders()
 
-    if not pdf_file:
-        return
-
-    result = parse_pdf(pdf_file.getvalue())
-    C.put_metric("TK拣货单", getattr(pdf_file, "file_id", ""), {"文件": pdf_file.name, "件数": result.expected_total})
+    result=ParseResult()
+    seen,dup,files=set(),set(),[]
+    parts=[]
+    for f in batch:
+        part=parse_pdf(f.getvalue())
+        parts.append(part)
+        ids={v for row in part.rows for v in row["订单号"].split("、") if v}
+        dup.update(seen & ids)
+        seen.update(ids)
+        if not part.rows and len(batch)>1:
+            st.error(f"无法读取 {f.name}，请检查批次。")
+            stop_page()
+        for key,value in vars(part).items():
+            target=getattr(result,key)
+            if isinstance(value,dict):
+                for k,v in value.items():target[k]+=v
+            elif isinstance(value,list):target.extend(value)
+            else:setattr(result,key,target+value)
+        if part.rows:
+            sub=build_summary(part.sku_counts,sku_to_location)
+            files.append((pick_filename(f.name),build_csv(sorted_display(sub)[["库位","Product Name","S","M","L","Total"]],part.b_chain_agg)))
+    if dup:
+        st.error("跨批次订单号重复，请排除重叠批次后再合并。")
+        st.dataframe(sorted(dup))
+        stop_page()
+    for f,part in zip(batch,parts):
+        ids={v for row in part.rows for v in row["订单号"].split("、") if v}
+        C.put_metric("TK拣货单",f.file_id,{"文件":f.name,"件数":part.expected_total,"orders":sorted(hashlib.sha256(v.encode()).hexdigest()[:16] for v in ids)})
+    pdf_file=batch[0]
+    if len(files)>1:O.pack(files,"TK分批拣货")
     if not result.rows:
         rep = Report("TK拣货单")
         rep.stop("没有从 PDF 里读到任何商品",
@@ -725,9 +759,14 @@ def main():
 
     pivot = build_summary(result.sku_counts, sku_to_location)
     rep = build_report(result, pivot, has_catalog, catalog_error)
-    render_card(rep, result, pivot, pdf_file.name)
+    @st.fragment
+    def show_picking():
+        render_card(rep, result, pivot, pdf_file.name if len(batch)==1 else "合并批次.pdf")
+        render_table(result, pivot)
+
+    show_picking()
     rep.render()
-    render_table(result, pivot)
+    O.picking(sorted_display(pivot),st.session_state["_job"]["id"])
     render_b_chain(result.b_chain_agg)
     with st.expander("逐行明细（PDF 每一行是怎么读的）"):
         st.dataframe(pd.DataFrame(result.rows), width="stretch", hide_index=True)

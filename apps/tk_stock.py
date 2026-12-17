@@ -15,6 +15,8 @@
 import html
 
 import streamlit as st
+import workflow as W
+import operations as O
 
 import nv_core as C
 import pandas as pd
@@ -628,8 +630,11 @@ def fill_template(raw: bytes, values, first_row: int, qty_col: int, df_orig: pd.
 
 
 if tiktok_file and inventory_file:
+    O.check_source([inventory_file,bchain_file])
+if tiktok_file and inventory_file and C.run_button("生成 TikTok 库存模板"):
     try:
         nvr, out = main()
+        if out and not nvr.blocked:W.save_result('TikTok_预期库存.csv',out['export'].to_csv(index=False).encode('utf-8-sig'))
     except Exception as e:
         nvr = Report("TK库存上传")
         nvr.stop("程序出错了", f"{type(e).__name__}: {e}", fix="把这句话截图发给管程序的人。")
@@ -655,7 +660,7 @@ if tiktok_file and inventory_file:
                 b1, b2, b3 = st.columns([1.3, 1.2, 1], vertical_alignment="center")
                 with b1:
                     if out["xlsx"]:
-                        st.download_button("下载已填好的 TikTok 模板", out["xlsx"], type="primary", width="stretch", on_click="ignore",
+                        W.download(st, "下载已填好的 TikTok 模板", out["xlsx"], type="primary", width="stretch", on_click="ignore",
                                            file_name=f"TikTok_库存已填_{C.now_la():%m%d_%H%M}.xlsx",
                                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                     else:
@@ -663,7 +668,7 @@ if tiktok_file and inventory_file:
                 with b2:
                     C.copy_button(out["text"], f"复制库存列（{s['rows']:,} 行）")
                 with b3:
-                    st.download_button("库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
+                    W.download(st, "库存列 CSV", out["export"].to_csv(index=False).encode("utf-8-sig"),
                                        file_name=f"TikTok库存列_{C.now_la():%m%d_%H%M}.csv", mime="text/csv", width="stretch", on_click="ignore")
                 with st.expander(f"查看这一列（{s['rows']:,} 行，复制不了时用右上角图标手动复制）"):
                     st.code(out["text"], language="text", height=280)
@@ -684,10 +689,10 @@ if tiktok_file and inventory_file:
                 else:
                     st.caption("「Excel 行」是 TikTok 模板里的行号；在后台搜 Product ID 可以直接找到这个链接。")
                     st.dataframe(_ldf, hide_index=True, width="stretch", height=min(420, 36 * (len(_ldf) + 1) + 4))
-                    st.download_button("下载链接核对清单（发给改后台的同事）", _ldf.to_csv(index=False).encode("utf-8-sig"),
+                    W.download(st, "下载链接核对清单（发给改后台的同事）", _ldf.to_csv(index=False).encode("utf-8-sig"),
                                        file_name=f"TikTok链接核对_{C.now_la():%m%d}.csv", mime="text/csv", on_click="ignore")
             with t1:
-                st.dataframe(s["diff_df"], hide_index=True, width="stretch", height=320)
+                O.changes(s["diff_df"])
             with t2:
                 st.dataframe(s["zero_df"], hide_index=True, width="stretch", height=320)
 else:

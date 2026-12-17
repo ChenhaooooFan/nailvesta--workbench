@@ -279,16 +279,18 @@ def test_auto_sync_any_order():
         return len(fs), bool(fs[0]["meta"].get("bundle")), d.set_index("SKU编码")["当前库存"].to_dict()
     reset = C._store()["files"].clear
     reset(); C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); C.put_file("核算后库存", "x", f1(30))      # List 先
+    assert st()[:2] == (1, False)
+    BR.auto_sync(C)
     n, b, d = st(); assert b and d["NIF002-S"] == "28" and d["NPF021-S"] == "18", d
     reset(); C.put_file("核算后库存", "x", f1(30)); assert st()[:2] == (1, False)                                  # ① 先，还没 List
-    C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); assert st()[2]["NIF002-S"] == "28"
-    C.put_file("核算后库存", "x2", f1(25)); assert st()[2]["NIF002-S"] == "23"                                      # ① 重跑：不叠加
-    C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); assert st()[2]["NIF002-S"] == "22"                  # 又来一批
-    n0 = st()[0]; C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); assert st()[0] == n0                   # 同样的不重复生成
+    C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); BR.auto_sync(C); assert st()[2]["NIF002-S"] == "28"
+    C.put_file("核算后库存", "x2", f1(25)); BR.auto_sync(C); assert st()[2]["NIF002-S"] == "23"                                      # ① 重跑：不叠加
+    C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); BR.auto_sync(C); assert st()[2]["NIF002-S"] == "22"                  # 又来一批
+    n0 = st()[0]; C.put_file("TikTok List", "b", L("b", "XmasA-S", 1, "2")); BR.auto_sync(C); assert st()[0] == n0                   # 同样的不重复生成
     reset(); C.put_file("TikTok List", "n", L("n", "NOF067-S", 1, "9")); C.put_file("核算后库存", "x", f1(30))    # 没 bundle：什么都不做
     assert st()[:2] == (1, False)
     reset(); C.put_file("TikTok List", "a", L("a", "XmasA-S", 2, "1")); C.put_file("TikTok List", "a2", L("a2", "XmasA-S", 2, "1"))
-    C.put_file("核算后库存", "x", f1(30)); assert st()[2]["NIF002-S"] == "28"                                       # 同一单出现在两份 List：只扣一次
+    C.put_file("核算后库存", "x", f1(30)); BR.auto_sync(C); assert st()[2]["NIF002-S"] == "28"                                       # 同一单出现在两份 List：只扣一次
 
 
 # ───────────────────────── 12-11：CHRISTMAS GIFT BOX 链接 ─────────────────────────

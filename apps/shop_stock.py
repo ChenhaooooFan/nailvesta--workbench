@@ -17,6 +17,9 @@ import pandas as pd
 import html
 
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import nv_core as C
 
@@ -518,19 +521,11 @@ if real_file and shopify_file:
 
         _shop_like = lambda df: {"Location", "On hand (new)"} <= set(df.columns) or {"Location", "Handle"} <= set(df.columns)
         if _shop_like(real_df) and not _shop_like(shopify_df):
-            _r = Report("独立站库存上传")
-            _r.stop("两个文件传反了", "「库存」那一格应该传 Lark 导出的库存表（或 ① 算好的），「Shopify 导出的 Inventory CSV」那一格传 Shopify 的导出。",
-                    fix="把两个文件对调后重新上传。")
-            with REPORT_SLOT:
-                _r.render()
-            st.stop()
+            st.error("两个文件传反了，请把库存表和 Shopify 导出文件对调后重新上传。")
+            stop_page()
         if "Location" not in shopify_df.columns:
-            _r = Report("独立站库存上传")
-            _r.stop("「Shopify 导出的 Inventory CSV」这一格传的不是 Shopify 的 Inventory 导出", "里面没有 Location 列。",
-                    fix="Shopify 后台 → Products → Inventory → Export → 选 All states / CSV，下载后上传到「Shopify 导出的 Inventory CSV」那一格。")
-            with REPORT_SLOT:
-                _r.render()
-            st.stop()
+            st.error("Shopify 库存文件缺少 Location 列，请从 Products → Inventory → Export 导出 All states CSV。")
+            stop_page()
 
         with st.expander("高级设置（程序已经自动选好，一般不用动）", expanded=False):
             st.markdown("<div class='nv-sec'>文件预览</div>", unsafe_allow_html=True)
@@ -570,7 +565,7 @@ if real_file and shopify_file:
 
             if "Location" not in shopify_df.columns:
                 st.error("Shopify 文件缺少 Location 列，无法按仓库更新。")
-                st.stop()
+                stop_page()
 
             with c4:
                 locations = (
@@ -598,7 +593,7 @@ if real_file and shopify_file:
             if mode.startswith("推荐"):
                 if "On hand (new)" not in shopify_df.columns:
                     st.error("Shopify 文件里没有 `On hand (new)` 列。请确认你导出的是 Inventory CSV 的 All states 格式。")
-                    st.stop()
+                    stop_page()
                 target_update_cols = ["On hand (new)"]
             else:
                 default_custom_indexes = []
@@ -616,7 +611,7 @@ if real_file and shopify_file:
                     st.warning("你选择了 Shopify 标注为 not editable/current 的列。用于视觉核对可以，但正式导入 Shopify 建议只写 `On hand (new)`。")
                 if not target_update_cols:
                     st.error("请至少选择一个要写入的 Shopify 列。")
-                    st.stop()
+                    stop_page()
 
             adv1, adv2 = st.columns(2)
             with adv1:
@@ -633,30 +628,32 @@ if real_file and shopify_file:
                 )
 
 
-        # 设置一变就自动重新生成，不用再点按钮
-        _sig = (hash(real_file.getvalue()), hash(shopify_file.getvalue()), real_sku_col, real_stock_col,
-                shopify_sku_col, target_location, tuple(target_update_cols), allow_duplicate_shopify_sku, output_only_updated_rows)
-        if st.session_state.get("siu_sig") != _sig:
-            st.session_state["siu_sig"] = _sig
-            st.session_state["siu_result"] = build_inventory_file(
-                real_inventory_df=real_df,
-                shopify_df=shopify_df,
-                real_sku_col=real_sku_col,
-                real_stock_col=real_stock_col,
-                shopify_sku_col=shopify_sku_col,
-                target_location=target_location,
-                location_col="Location",
-                target_update_cols=target_update_cols,
-                allow_duplicate_shopify_sku=allow_duplicate_shopify_sku,
-                output_only_updated_rows=output_only_updated_rows,
-            )
-            st.session_state["siu_time"] = C.now_la().strftime("%Y%m%d_%H%M")
-
-        output_df, exceptions_df, summary = st.session_state["siu_result"]
+        O.check_source([real_file])
+        if not C.run_button("生成 Shopify 库存文件", 仓库=target_location,库存列=real_stock_col,写入=target_update_cols):
+            stop_page()
+        output_df, exceptions_df, summary = build_inventory_file(
+            real_inventory_df=real_df,
+            shopify_df=shopify_df,
+            real_sku_col=real_sku_col,
+            real_stock_col=real_stock_col,
+            shopify_sku_col=shopify_sku_col,
+            target_location=target_location,
+            location_col="Location",
+            target_update_cols=target_update_cols,
+            allow_duplicate_shopify_sku=allow_duplicate_shopify_sku,
+            output_only_updated_rows=output_only_updated_rows,
+        )
+        if "On hand (current)" in output_df and "On hand (new)" in output_df:
+            before=pd.to_numeric(output_df["On hand (current)"],errors="coerce")
+            after=pd.to_numeric(output_df["On hand (new)"],errors="coerce")
+            changes=pd.DataFrame({"Seller SKU":output_df[shopify_sku_col],"原库存":before,"改成":after,"变化":after-before})
+            changed=changes[changes["变化"].notna() & changes["变化"].ne(0)]
+            W.download(st,"下载仅变化行",dataframe_to_csv_bytes(output_df.loc[changed.index]),file_name="Shopify_仅变化行.csv",on_click="ignore")
+            O.changes(changed)
         nvr = Report("独立站库存上传")
         build_report(nvr, real_df, shopify_df, real_sku_col, real_stock_col, shopify_sku_col, target_location,
                      target_update_cols, allow_duplicate_shopify_sku, output_only_updated_rows, summary, output_df)
-        date_str = st.session_state.get("siu_time", C.now_la().strftime("%Y%m%d_%H%M"))
+        date_str = C.now_la().strftime("%Y%m%d_%H%M")
         with REPORT_SLOT:
             if not nvr.blocked:
                 nvr.verdict = "算好了，可以上传到 Shopify"
@@ -672,10 +669,10 @@ if real_file and shopify_file:
                                   f"写入的是 <code>{html.escape(', '.join(target_update_cols))}</code>，"
                                   f"Location：<code>{html.escape(str(target_location))}</code>。")
                     d1, d2, _ = st.columns([1.3, 1, 1])
-                    d1.download_button("下载 Shopify 导入 CSV", dataframe_to_csv_bytes(output_df), type="primary",
+                    W.download(d1, "下载 Shopify 导入 CSV", dataframe_to_csv_bytes(output_df), type="primary",
                                        width="stretch", on_click="ignore",
                                        file_name=f"shopify_inventory_import_{date_str}.csv", mime="text/csv")
-                    d2.download_button("异常报告 CSV", dataframe_to_csv_bytes(exceptions_df), width="stretch",
+                    W.download(d2, "异常报告 CSV", dataframe_to_csv_bytes(exceptions_df), width="stretch",
                                        on_click="ignore",
                                        file_name=f"shopify_inventory_exception_report_{date_str}.csv", mime="text/csv")
                     st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)

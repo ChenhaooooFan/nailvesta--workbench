@@ -16,7 +16,7 @@ import nv_core as C
 
 def _webhook() -> str:
     try:
-        return str(st.secrets.get("LARK_ALERT_WEBHOOK", "") or "")
+        return str(C.nv_lark._st_secrets().get("LARK_ALERT_WEBHOOK", "") or "")
     except Exception:  # noqa: BLE001
         return ""
 

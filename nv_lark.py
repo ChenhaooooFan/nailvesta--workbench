@@ -31,6 +31,8 @@ TABLE_KINDS = ["库存表", "B4G1", "新普通水单", "深度达人单", "达�
 
 
 def _st_secrets():
+    if os.environ.get("NV_OFFLINE_PREVIEW")=="1":
+        return {}
     try:
         import streamlit as st
         return st.secrets
@@ -39,6 +41,8 @@ def _st_secrets():
 
 
 def _sec(name, default=""):
+    if os.environ.get("NV_OFFLINE_PREVIEW")=="1":
+        return default
     try:
         return _st_secrets().get(name, default) or default
     except Exception:  # noqa: BLE001

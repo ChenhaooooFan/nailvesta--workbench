@@ -10,6 +10,7 @@ from typing import Optional
 
 import pandas as pd
 import streamlit as st
+import workflow as W
 
 import bchain_catalog as BC
 import kol_numbers as KN
@@ -1107,7 +1108,7 @@ def shuidan_download(xlsx_bytes: bytes, ok: bool, label: str, file_name: str, ke
         st.error("这份文件导出前自检没通过，没有提供下载。原因见上面汇报栏里红色的那几条。")
         return
     # on_click="ignore"：点下载不重新跑页面（不然下面深达那个框会缩回去，结果看不到了）
-    st.download_button(label, data=xlsx_bytes, file_name=file_name, mime=XLSX_MIME,
+    W.download(st, label, data=xlsx_bytes, file_name=file_name, mime=XLSX_MIME,
                        type="primary", width="stretch", key=key, on_click="ignore")
 
 
@@ -1543,12 +1544,12 @@ def show_section(label: str, rows: list, key_prefix: str, date_prefix: str):
 
     st.subheader(f"{label} — 拣货单")
     st.dataframe(pick, width="stretch", hide_index=True)
-    st.download_button(
+    W.download(st,
         f"下载{label}拣货单 CSV",
         to_csv_bytes(pick),
         pick_name,
         "text/csv",
-        key=f"{key_prefix}_pick",
+        on_click="ignore", key=f"{key_prefix}_pick",
     )
 
     st.divider()
@@ -1556,12 +1557,12 @@ def show_section(label: str, rows: list, key_prefix: str, date_prefix: str):
     packages = group_rows_by_package(rows)
     st.caption(f"共 {len(packages)} 页 —— 同一个 Tracking No. 的所有款式合在同一页。")
     pdf_bytes = make_shipping_pdf(rows)
-    st.download_button(
+    W.download(st,
         f"下载{label}发货单 PDF",
         pdf_bytes,
         ship_name,
         "application/pdf",
-        key=f"{key_prefix}_ship",
+        on_click="ignore", key=f"{key_prefix}_ship",
     )
 
 

@@ -18,6 +18,9 @@ from typing import Dict, List, Tuple
 import fitz  # PyMuPDF
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import bchain_catalog as BC
 import nv_core as C
@@ -263,6 +266,7 @@ def make_excel(summary, detail, checklist) -> bytes:
 # ───────────────────────── 页面 ─────────────────────────
 
 _c1 = _c2 = st.container()   # 12-06：不分列了
+O.batch_upload("独立站 Slip")
 with _c1:
     slip_file = C.file_input("独立站 Slip", "独立站 Packing Slip PDF", key="sp_slip", types=["pdf"])
 with _c2:
@@ -270,15 +274,32 @@ with _c2:
 C.hint("Labels PDF 不用传。规则：SKU 优先；slip 没写 SKU 时按款名匹配，并在汇报栏提示核对。")
 
 if not (catalog_file and slip_file):
-    st.stop()
-C.put_metric("独立站拣货单", slip_file.file_id if hasattr(slip_file, "file_id") else "", {"文件": slip_file.name})
+    stop_page()
+batch=O.batches("独立站 Slip",slip_file)
+if not C.run_button("生成独立站拣货单",批次=[(f.name,f.file_id) for f in batch]):
+    stop_page()
 
 try:
     sku_map, name_map, cat_dups = build_catalog(read_table(catalog_file))
-    details, pages = parse_slip(slip_file.getvalue())
+    frames,pages,seen,downloads=[],[],set(),[]
+    for f in batch:
+        rows,info=parse_slip(f.getvalue())
+        ids={p["order"] for p in info if p["order"]}
+        if seen & ids or (rows.empty and len(batch)>1):
+            st.error(f"{f.name} 存在重复订单或空批次，请检查。")
+            stop_page()
+        seen.update(ids)
+        if not rows.empty:
+            rows["批次"]=f.name
+            downloads.append((f.name+".csv",summarize(enrich(rows,sku_map,name_map)).to_csv(index=False).encode("utf-8-sig")))
+        frames.append(rows)
+        pages.extend(info)
+    details=pd.concat(frames,ignore_index=True)
+    for f in batch:C.put_metric("独立站拣货单",f.file_id,{"文件":f.name})
+    if len(downloads)>1:O.pack(downloads,"Shopify分批拣货")
 except Exception as e:
     st.error(f"{e}")
-    st.stop()
+    stop_page()
 
 rep = Report("独立站拣货单")
 if details.empty:
@@ -286,7 +307,7 @@ if details.empty:
              "可能传成了 Label PDF、扫描件，或不是独立站的 Packing Slip。",
              fix="回 Shopify 后台重新导出 Packing Slip PDF 再传。")
     rep.render()
-    st.stop()
+    stop_page()
 
 enriched = enrich(details, sku_map, name_map)
 summary = summarize(enriched)
@@ -382,13 +403,32 @@ c1.metric("总件数", total)
 c2.metric("订单数", len(orders))
 c3.metric("款式行数", len(summary))
 
+c1.caption(f"SKU 直接匹配率 {enriched['匹配方式'].str.startswith('SKU匹配').mean():.1%}")
+if len(nm):
+    import difflib
+    @st.fragment
+    def manual_match():
+        choices={}
+        for idx,row in nm.iterrows():
+            names=difflib.get_close_matches(norm_text(row["Slip Product Name"]),list(name_map),3,0.4)
+            suggest=[name_map[k]["sku"] for k in names if name_map[k]["sku"] in sku_map]
+            choices[idx]=st.selectbox(str(row["Slip Product Name"]),[""]+list(dict.fromkeys(suggest+sorted(sku_map))),key=f"match_{idx}",format_func=lambda k:k+" "+sku_map[k]["name"] if k else "选择 SKU")
+        if st.button("生成手工核对版"):
+            corrected=enriched.copy()
+            for idx,k in choices.items():
+                if k:
+                    corrected.loc[idx,["Product Name","库位","图册SKU","匹配方式"]]=[sku_map[k]["name"],sku_map[k]["loc"],k,"人工核对"]
+            st.caption("仅用于拣货，不改源订单或库存。")
+            st.download_button("下载核对版",summarize(corrected).to_csv(index=False).encode("utf-8-sig"),file_name="核对版.csv",on_click="ignore")
+    manual_match()
+O.picking(summary,st.session_state["_job"]["id"])
 checklist = rep.checklist_df()
 d1, d2 = st.columns(2)
-d1.download_button("下载 Excel 拣货单", make_excel(summary, enriched, checklist),
+W.download(d1, "下载 Excel 拣货单", make_excel(summary, enriched, checklist),
                    file_name=f"独立站拣货单_{C.today()}.xlsx",
-                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-d2.download_button("下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
-                   file_name=f"独立站拣货单_{C.today()}.csv", mime="text/csv")
+                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore", type="primary")
+W.download(d2, "下载 CSV 拣货单", summary.to_csv(index=False).encode("utf-8-sig"),
+                   file_name=f"独立站拣货单_{C.today()}.csv", on_click="ignore", mime="text/csv")
 
 st.subheader("拣货单（按库位顺序）")
 st.dataframe(summary, width="stretch", hide_index=True)

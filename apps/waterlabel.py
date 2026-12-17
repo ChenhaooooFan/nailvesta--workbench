@@ -1,3 +1,5 @@
+import workflow as W
+import operations as O
 """
 NailVesta 发货系统（两阶段工作流）
 ========================================================
@@ -181,6 +183,9 @@ with tab1:
         pass
     else:
         df1 = load_lark_data(lark_file_1.read())
+        if "打包 Tracking No." in df1:
+            missing=df1["打包 Tracking No."].fillna("").astype(str).str.strip().eq("")
+            st.caption(f"整份文件共 {len(df1)} 行，{missing.sum()} 行等待 Tracking，{(~missing).sum()} 行已有 Tracking。")
         rep1 = Report("水单")
         _bad_oid = count_corrupted_order_ids(df1)
         if _bad_oid:
@@ -201,165 +206,169 @@ with tab1:
                 format_func=lambda x: f"{x} {'（最新）' if x == all_dates_1[0] else ''}",
                 key="d1",
             )
-            # 先去掉 Lark 子记录导出造成的整行重复，合并提示里的记录数才和 Lark 里看到的一致
-            _kept_1 = filter_orders_for_date(df1, sel_date_1)
-            _excl_1 = excluded_rows_report(df1, sel_date_1, _kept_1)
-            if len(_excl_1):
-                rep1.check(f"{sel_date_1} 有 {len(_excl_1)} 条记录没进水单（不会有 label）",
-                           "客户单要有 Order ID 和 Shipping Info；深达单要有 地址 和 达人Name/Handle，缺了程序就跳过。",
-                           detail=_excl_1,
-                           fix="回 Lark 把缺的补上、重新导出再跑；如果这条本来就不发货（比如只是记录），不用管。")
-            records_1, _dup_1 = drop_duplicate_export_rows(_kept_1)
-            if len(_dup_1):
-                rep1.info(f"整行完全重复的 {len(_dup_1)} 条已去掉", "Lark 子记录导出时会被导两遍，属正常。")
-            orders_1, merged_1 = merge_orders_by_recipient(records_1)
-            merge_notice_to_report(rep1, merged_1, len(records_1), len(orders_1))
-            split_1 = split_orders_by_type(orders_1)
-            kol_orders = split_1["kol"]
-            customer_orders = split_1["customer"]
-            return_kol_orders = split_1["return_label_kol"]
-            return_cust_orders = split_1["return_label_cust"]
-            return_total = len(return_kol_orders) + len(return_cust_orders)
+            if C.run_button("生成普通水单", 日期=sel_date_1):
+                # 先去掉 Lark 子记录导出造成的整行重复，合并提示里的记录数才和 Lark 里看到的一致
+                _kept_1 = filter_orders_for_date(df1, sel_date_1)
+                _excl_1 = excluded_rows_report(df1, sel_date_1, _kept_1)
+                if len(_excl_1):
+                    rep1.check(f"{sel_date_1} 有 {len(_excl_1)} 条记录没进水单（不会有 label）",
+                               "客户单要有 Order ID 和 Shipping Info；深达单要有 地址 和 达人Name/Handle，缺了程序就跳过。",
+                               detail=_excl_1,
+                               fix="回 Lark 把缺的补上、重新导出再跑；如果这条本来就不发货（比如只是记录），不用管。")
+                records_1, _dup_1 = drop_duplicate_export_rows(_kept_1)
+                if len(_dup_1):
+                    rep1.info(f"整行完全重复的 {len(_dup_1)} 条已去掉", "Lark 子记录导出时会被导两遍，属正常。")
+                orders_1, merged_1 = merge_orders_by_recipient(records_1)
+                merge_notice_to_report(rep1, merged_1, len(records_1), len(orders_1))
+                split_1 = split_orders_by_type(orders_1)
+                kol_orders = split_1["kol"]
+                customer_orders = split_1["customer"]
+                return_kol_orders = split_1["return_label_kol"]
+                return_cust_orders = split_1["return_label_cust"]
+                return_total = len(return_kol_orders) + len(return_cust_orders)
 
-            mc1, mc2, mc3, mc4, mc5 = st.columns(5)
-            mc1.metric("当日总订单", len(orders_1))
-            mc2.metric("深度达人单", len(kol_orders))
-            mc3.metric("客户单", len(customer_orders))
-            mc4.metric("退货达人", len(return_kol_orders))
-            mc5.metric("退货客户", len(return_cust_orders))
+                mc1, mc2, mc3, mc4, mc5 = st.columns(5)
+                mc1.metric("当日总订单", len(orders_1))
+                mc2.metric("深度达人单", len(kol_orders))
+                mc3.metric("客户单", len(customer_orders))
+                mc4.metric("退货达人", len(return_kol_orders))
+                mc5.metric("退货客户", len(return_cust_orders))
 
-            if len(orders_1) == 0:
-                rep1.render()
-                st.warning(f"{sel_date_1} 没有可发货订单")
-            else:
-                with st.expander("客诉类型分布", expanded=False):
-                    type_counts = orders_1["客诉类型"].fillna("(空)").value_counts()
-                    st.dataframe(
-                        type_counts.rename_axis("客诉类型").reset_index(name="单数"),
-                        width="stretch", hide_index=True,
-                    )
-
-                with st.expander("订单预览", expanded=False):
-                    preview_cols = ["Order ID", "客诉类型", RETURN_LABEL_COL,
-                                    "Product Name", "款式",
-                                    "Full SKU", SIZE_COL, "Size",
-                                    "达人Name", "Handle", "地址", "Shipping Info"]
-                    preview = orders_1[[c for c in preview_cols if c in orders_1.columns]]
-                    st.dataframe(preview, width="stretch", height=300)
-
-                date_compact = sel_date_1.replace("/", "")
-
-                # —— 地址完整性校验 ——
-                normal_orders_for_check = pd.concat([kol_orders, customer_orders], ignore_index=False)
-                normal_address_issues = build_address_issue_report(normal_orders_for_check, label_kind="正常发货")
-                return_address_issues = pd.concat([
-                    build_address_issue_report(return_kol_orders, label_kind="Return Label"),
-                    build_address_issue_report(return_cust_orders, label_kind="Return Label"),
-                ], ignore_index=True)
-                address_issues_all = pd.concat(
-                    [normal_address_issues, return_address_issues],
-                    ignore_index=True,
-                )
-
-                address_issues_to_report(rep1, address_issues_all)
-
-                # —— 先把每份文件生成好并自检，再出汇报栏和下载按钮（自检没过的文件不提供下载）——
-                files_1 = {}
-                kol_info_1 = None
-                if len(kol_orders):
-                    kol_info_1 = kol_customer_numbers(kol_orders, sel_date_1, all_dates_1)
-                    kol_numbers_to_report(rep1, kol_info_1)
-                    _x = build_shuidan_xlsx(kol_orders, order_nos=kol_info_1["numbers"])
-                    files_1["kol"] = (_x, export_selfcheck(rep1, "深度达人水单", _x, len(kol_orders), "深达", kol_info_1))
-                if len(customer_orders):
-                    _x = build_shuidan_xlsx(customer_orders)
-                    files_1["cust"] = (_x, export_selfcheck(rep1, "客人水单", _x, len(customer_orders), "客人"))
-                if len(return_kol_orders):
-                    _x = build_return_label_xlsx(return_kol_orders)
-                    files_1["ret_kol"] = (_x, export_selfcheck(rep1, "Return Label 深度达人水单", _x, len(return_kol_orders), "退货"))
-                if len(return_cust_orders):
-                    _x = build_return_label_xlsx(return_cust_orders)
-                    files_1["ret_cust"] = (_x, export_selfcheck(rep1, "Return Label 客人水单", _x, len(return_cust_orders), "退货"))
-
-                rep1.done("水单", f"深达 {len(kol_orders)} 单 · 客户 {len(customer_orders)} 单 · Return Label {return_total} 单")
-                rep1.render()
-                if len(address_issues_all) > 0:
-                    st.download_button(
-                        f"下载地址问题报告（{len(address_issues_all)} 条）",
-                        data=address_report_csv(address_issues_all),
-                        file_name=f"{date_compact}地址问题报告.csv",
-                        mime="text/csv",
-                        key="dl_address_issues_tab1",
-                    )
-
-                st.divider()
-                st.markdown("### 下载水单文件（正常发货 · BeeShip 模板）")
-
-                col_kol, col_other = st.columns(2)
-
-                with col_kol:
-                    st.markdown("### 深度达人水单")
-                    if "kol" not in files_1:
-                        st.info("今日无深度达人单")
-                    else:
-                        shuidan_download(*files_1["kol"], f"下载深度达人水单（{len(kol_orders)} 单）",
-                                         f"{date_compact}深度达人水单.xlsx", "dl_kol")
-                        with st.expander(f"客户单号对照（{len(kol_orders)} 单，程序生成）", expanded=False):
-                            st.dataframe(kol_mapping_df(kol_orders, kol_info_1["numbers"]), width="stretch", hide_index=True)
-
-                with col_other:
-                    st.markdown("### 客户水单")
-                    if "cust" not in files_1:
-                        st.info("今日无客户单")
-                    else:
-                        shuidan_download(*files_1["cust"], f"下载客户水单（{len(customer_orders)} 单）",
-                                         f"{date_compact}客人水单.xlsx", "dl_other")
-
-                # —— Return Label 单独区域 ——
-                st.divider()
-                st.markdown("### Return Label 包裹（顾客/达人寄回）")
-                st.caption(
-                    "**这些是额外生成的寄回包裹 label**：发件人 = 顾客/达人，收件人 = NailVesta。"
-                    "Return Label 打勾的订单仍然已经包含在上面的正常发货水单里；这里是额外再生成一张寄回 label"
-                )
-
-                if return_total == 0:
-                    st.info("今日无 Return Label 包裹")
+                if len(orders_1) == 0:
+                    rep1.render()
+                    st.warning(f"{sel_date_1} 没有可发货订单")
                 else:
-                    col_ret_kol, col_ret_cust = st.columns(2)
+                    with st.expander("客诉类型分布", expanded=False):
+                        type_counts = orders_1["客诉类型"].fillna("(空)").value_counts()
+                        st.dataframe(
+                            type_counts.rename_axis("客诉类型").reset_index(name="单数"),
+                            width="stretch", hide_index=True,
+                        )
 
-                    with col_ret_kol:
-                        st.markdown("### 退货 · 深度达人")
-                        if "ret_kol" not in files_1:
-                            st.info("今日无深度达人退货")
+                    with st.expander("订单预览", expanded=False):
+                        preview_cols = ["Order ID", "客诉类型", RETURN_LABEL_COL,
+                                        "Product Name", "款式",
+                                        "Full SKU", SIZE_COL, "Size",
+                                        "达人Name", "Handle", "地址", "Shipping Info"]
+                        preview = orders_1[[c for c in preview_cols if c in orders_1.columns]]
+                        st.dataframe(preview, width="stretch", height=300)
+
+                    date_compact = sel_date_1.replace("/", "")
+
+                    # —— 地址完整性校验 ——
+                    normal_orders_for_check = pd.concat([kol_orders, customer_orders], ignore_index=False)
+                    normal_address_issues = build_address_issue_report(normal_orders_for_check, label_kind="正常发货")
+                    return_address_issues = pd.concat([
+                        build_address_issue_report(return_kol_orders, label_kind="Return Label"),
+                        build_address_issue_report(return_cust_orders, label_kind="Return Label"),
+                    ], ignore_index=True)
+                    address_issues_all = pd.concat(
+                        [normal_address_issues, return_address_issues],
+                        ignore_index=True,
+                    )
+
+                    address_issues_to_report(rep1, address_issues_all)
+
+                    # —— 先把每份文件生成好并自检，再出汇报栏和下载按钮（自检没过的文件不提供下载）——
+                    files_1 = {}
+                    kol_info_1 = None
+                    if len(kol_orders):
+                        kol_info_1 = kol_customer_numbers(kol_orders, sel_date_1, all_dates_1)
+                        kol_numbers_to_report(rep1, kol_info_1)
+                        _x = build_shuidan_xlsx(kol_orders, order_nos=kol_info_1["numbers"])
+                        files_1["kol"] = (_x, export_selfcheck(rep1, "深度达人水单", _x, len(kol_orders), "深达", kol_info_1))
+                    if len(customer_orders):
+                        _x = build_shuidan_xlsx(customer_orders)
+                        files_1["cust"] = (_x, export_selfcheck(rep1, "客人水单", _x, len(customer_orders), "客人"))
+                    if len(return_kol_orders):
+                        _x = build_return_label_xlsx(return_kol_orders)
+                        files_1["ret_kol"] = (_x, export_selfcheck(rep1, "Return Label 深度达人水单", _x, len(return_kol_orders), "退货"))
+                    if len(return_cust_orders):
+                        _x = build_return_label_xlsx(return_cust_orders)
+                        files_1["ret_cust"] = (_x, export_selfcheck(rep1, "Return Label 客人水单", _x, len(return_cust_orders), "退货"))
+
+                    rep1.done("水单", f"深达 {len(kol_orders)} 单 · 客户 {len(customer_orders)} 单 · Return Label {return_total} 单")
+                    rep1.render()
+                    approved=[(k+".xlsx",raw) for k,(raw,ok) in files_1.items() if ok]
+                    if approved and not rep1.blocked:
+                        O.pack(approved,"水单_"+sel_date_1.replace("/",""))
+                    if len(address_issues_all) > 0:
+                        W.download(st,
+                            f"下载地址问题报告（{len(address_issues_all)} 条）",
+                            data=address_report_csv(address_issues_all),
+                            file_name=f"{date_compact}地址问题报告.csv",
+                            mime="text/csv",
+                            on_click="ignore", key="dl_address_issues_tab1",
+                        )
+
+                    st.divider()
+                    st.markdown("### 下载水单文件（正常发货 · BeeShip 模板）")
+
+                    col_kol, col_other = st.columns(2)
+
+                    with col_kol:
+                        st.markdown("### 深度达人水单")
+                        if "kol" not in files_1:
+                            st.info("今日无深度达人单")
                         else:
-                            with st.expander(f"查看 {len(return_kol_orders)} 单详情", expanded=False):
-                                ret_kol_cols = ["Order ID", "客诉类型", "款式", "Handle", "达人Name", "地址"]
-                                ret_kol_preview = return_kol_orders[
-                                    [c for c in ret_kol_cols if c in return_kol_orders.columns]
-                                ]
-                                st.dataframe(ret_kol_preview, width="stretch", height=200)
-                            shuidan_download(*files_1["ret_kol"], f"下载深度达人退货水单（{len(return_kol_orders)} 单）",
-                                             f"{date_compact}Return_Label_深度达人水单.xlsx", "dl_return_kol")
+                            shuidan_download(*files_1["kol"], f"下载深度达人水单（{len(kol_orders)} 单）",
+                                             f"{date_compact}深度达人水单.xlsx", "dl_kol")
+                            with st.expander(f"客户单号对照（{len(kol_orders)} 单，程序生成）", expanded=False):
+                                st.dataframe(kol_mapping_df(kol_orders, kol_info_1["numbers"]), width="stretch", hide_index=True)
 
-                    with col_ret_cust:
-                        st.markdown("### 退货 · 客户")
-                        if "ret_cust" not in files_1:
-                            st.info("今日无客户退货")
+                    with col_other:
+                        st.markdown("### 客户水单")
+                        if "cust" not in files_1:
+                            st.info("今日无客户单")
                         else:
-                            with st.expander(f"查看 {len(return_cust_orders)} 单详情", expanded=False):
-                                ret_cust_cols = ["Order ID", "客诉类型", "Product Name", "Shipping Info"]
-                                ret_cust_preview = return_cust_orders[
-                                    [c for c in ret_cust_cols if c in return_cust_orders.columns]
-                                ]
-                                st.dataframe(ret_cust_preview, width="stretch", height=200)
-                            shuidan_download(*files_1["ret_cust"], f"下载客户退货水单（{len(return_cust_orders)} 单）",
-                                             f"{date_compact}Return_Label_客人水单.xlsx", "dl_return_cust")
+                            shuidan_download(*files_1["cust"], f"下载客户水单（{len(customer_orders)} 单）",
+                                             f"{date_compact}客人水单.xlsx", "dl_other")
 
-                st.caption(
-                    "已强制邮编/电话/客户单号 为文本格式，Excel 打开不会丢失前导零或转成科学计数法。"
-                    f"寄件人固定为 {SENDER_INFO['address1']}（{SENDER_INFO['zip']}），下单渠道固定为 {PACKAGE_DEFAULTS['channel']}。"
-                )
+                    # —— Return Label 单独区域 ——
+                    st.divider()
+                    st.markdown("### Return Label 包裹（顾客/达人寄回）")
+                    st.caption(
+                        "**这些是额外生成的寄回包裹 label**：发件人 = 顾客/达人，收件人 = NailVesta。"
+                        "Return Label 打勾的订单仍然已经包含在上面的正常发货水单里；这里是额外再生成一张寄回 label"
+                    )
+
+                    if return_total == 0:
+                        st.info("今日无 Return Label 包裹")
+                    else:
+                        col_ret_kol, col_ret_cust = st.columns(2)
+
+                        with col_ret_kol:
+                            st.markdown("### 退货 · 深度达人")
+                            if "ret_kol" not in files_1:
+                                st.info("今日无深度达人退货")
+                            else:
+                                with st.expander(f"查看 {len(return_kol_orders)} 单详情", expanded=False):
+                                    ret_kol_cols = ["Order ID", "客诉类型", "款式", "Handle", "达人Name", "地址"]
+                                    ret_kol_preview = return_kol_orders[
+                                        [c for c in ret_kol_cols if c in return_kol_orders.columns]
+                                    ]
+                                    st.dataframe(ret_kol_preview, width="stretch", height=200)
+                                shuidan_download(*files_1["ret_kol"], f"下载深度达人退货水单（{len(return_kol_orders)} 单）",
+                                                 f"{date_compact}Return_Label_深度达人水单.xlsx", "dl_return_kol")
+
+                        with col_ret_cust:
+                            st.markdown("### 退货 · 客户")
+                            if "ret_cust" not in files_1:
+                                st.info("今日无客户退货")
+                            else:
+                                with st.expander(f"查看 {len(return_cust_orders)} 单详情", expanded=False):
+                                    ret_cust_cols = ["Order ID", "客诉类型", "Product Name", "Shipping Info"]
+                                    ret_cust_preview = return_cust_orders[
+                                        [c for c in ret_cust_cols if c in return_cust_orders.columns]
+                                    ]
+                                    st.dataframe(ret_cust_preview, width="stretch", height=200)
+                                shuidan_download(*files_1["ret_cust"], f"下载客户退货水单（{len(return_cust_orders)} 单）",
+                                                 f"{date_compact}Return_Label_客人水单.xlsx", "dl_return_cust")
+
+                    st.caption(
+                        "已强制邮编/电话/客户单号 为文本格式，Excel 打开不会丢失前导零或转成科学计数法。"
+                        f"寄件人固定为 {SENDER_INFO['address1']}（{SENDER_INFO['zip']}），下单渠道固定为 {PACKAGE_DEFAULTS['channel']}。"
+                    )
 
     # ============================================================
     # 深达水单（BeeShip 模板）—— 独立可选通道，不上传不报错
@@ -386,9 +395,7 @@ with tab1:
         if not all_dates_kol:
             st.error("深达 CSV 中找不到合法日期")
         elif "客诉类型" not in df_kol.columns or not (df_kol["客诉类型"] == "深度达人").any():
-            rep_k.stop("这份表里没有「深度达人」的记录", "深达水单只认「客诉类型」= 深度达人 的行。",
-                       fix="确认传的是 Lark「水单表 → 深度达人单」导出的 CSV；客人水单请传到上面第一个框。")
-            rep_k.render()
+            st.error("这份表里没有深度达人记录，请检查上传的表格。")
         else:
             sel_date_kol = st.selectbox(
                 "深达发货日期（默认最晚）",
@@ -396,39 +403,40 @@ with tab1:
                 format_func=lambda x: f"{x} {'（最新）' if x == all_dates_kol[0] else ''}",
                 key="d_kol",
             )
-            orders_kol_all = filter_orders_for_date(df_kol, sel_date_kol)
-            _excl_k = excluded_rows_report(df_kol, sel_date_kol, orders_kol_all, only_kol=True)
-            if len(_excl_k):
-                rep_k.check(f"{sel_date_kol} 有 {len(_excl_k)} 条深达记录没进水单（不会有 label）",
-                            "深达单要有 地址 和 达人Name/Handle，缺了程序就跳过。", detail=_excl_k,
-                            fix="回 Lark 把缺的补上、重新导出再跑。")
-            records_kol, _ = drop_duplicate_export_rows(
-                orders_kol_all[orders_kol_all.apply(is_kol_order, axis=1)]
-            )
-            orders_kol, merged_kol = merge_orders_by_recipient(records_kol)
-            merge_notice_to_report(rep_k, merged_kol, len(records_kol), len(orders_kol))
+            if C.run_button("生成深达水单", 日期=sel_date_kol):
+                orders_kol_all = filter_orders_for_date(df_kol, sel_date_kol)
+                _excl_k = excluded_rows_report(df_kol, sel_date_kol, orders_kol_all, only_kol=True)
+                if len(_excl_k):
+                    rep_k.check(f"{sel_date_kol} 有 {len(_excl_k)} 条深达记录没进水单（不会有 label）",
+                                "深达单要有 地址 和 达人Name/Handle，缺了程序就跳过。", detail=_excl_k,
+                                fix="回 Lark 把缺的补上、重新导出再跑。")
+                records_kol, _ = drop_duplicate_export_rows(
+                    orders_kol_all[orders_kol_all.apply(is_kol_order, axis=1)]
+                )
+                orders_kol, merged_kol = merge_orders_by_recipient(records_kol)
+                merge_notice_to_report(rep_k, merged_kol, len(records_kol), len(orders_kol))
 
-            st.metric("当日深达单", len(orders_kol))
+                st.metric("当日深达单", len(orders_kol))
 
-            if len(orders_kol) == 0:
-                rep_k.render()
-                st.warning(f"{sel_date_kol} 没有深达订单")
-            else:
-                kol_issues = build_address_issue_report(orders_kol, label_kind="深达")
-                address_issues_to_report(rep_k, kol_issues)
+                if len(orders_kol) == 0:
+                    rep_k.render()
+                    st.warning(f"{sel_date_kol} 没有深达订单")
+                else:
+                    kol_issues = build_address_issue_report(orders_kol, label_kind="深达")
+                    address_issues_to_report(rep_k, kol_issues)
 
-                kol_info = kol_customer_numbers(orders_kol, sel_date_kol, all_dates_kol)
-                kol_numbers_to_report(rep_k, kol_info)
-                kol_xlsx = build_shuidan_xlsx(orders_kol, order_nos=kol_info["numbers"])
-                kol_ok = export_selfcheck(rep_k, "深达水单", kol_xlsx, len(orders_kol), "深达", kol_info)
-                rep_k.done("深达水单（BeeShip 模板）", f"{len(orders_kol)} 单")
-                rep_k.render()
+                    kol_info = kol_customer_numbers(orders_kol, sel_date_kol, all_dates_kol)
+                    kol_numbers_to_report(rep_k, kol_info)
+                    kol_xlsx = build_shuidan_xlsx(orders_kol, order_nos=kol_info["numbers"])
+                    kol_ok = export_selfcheck(rep_k, "深达水单", kol_xlsx, len(orders_kol), "深达", kol_info)
+                    rep_k.done("深达水单（BeeShip 模板）", f"{len(orders_kol)} 单")
+                    rep_k.render()
 
-                date_compact_kol = sel_date_kol.replace("/", "")
-                shuidan_download(kol_xlsx, kol_ok, f"下载深达水单（{len(orders_kol)} 单，BeeShip 模板）",
-                                 f"{date_compact_kol}深度达人水单.xlsx", "dl_kol_beeship")
-                st.markdown("**客户单号对照**（程序生成，和下载的文件同一个顺序）")
-                st.dataframe(kol_mapping_df(orders_kol, kol_info["numbers"]), width="stretch", hide_index=True)
+                    date_compact_kol = sel_date_kol.replace("/", "")
+                    shuidan_download(kol_xlsx, kol_ok, f"下载深达水单（{len(orders_kol)} 单，BeeShip 模板）",
+                                     f"{date_compact_kol}深度达人水单.xlsx", "dl_kol_beeship")
+                    st.markdown("**客户单号对照**（程序生成，和下载的文件同一个顺序）")
+                    st.dataframe(kol_mapping_df(orders_kol, kol_info["numbers"]), width="stretch", hide_index=True)
 
 
 # ============================================================
@@ -481,7 +489,7 @@ with tab2:
             return 0
         return int(df["打包 Tracking No."].dropna().astype(str).str.contains(r"[eE]\+", regex=True).sum())
 
-    def _prepare(f, label, key_prefix, is_customer):
+    def _select_dates(f, label, key_prefix):
         df = read_file(f)
         bad_trk = _tracking_corrupted(df)
         if bad_trk:
@@ -506,6 +514,9 @@ with tab2:
                        "第二步不会自动按日期筛选，CSV 里有几天就拣几天的货。",
                        fix="如果只该拣今天的，在上面的日期框里只留今天；或者回 Lark 只导出今天的视图。")
 
+        return df
+
+    def _prepare(df, label, key_prefix, is_customer):
         df, dup = dedup_rows_for_report(df, dedup_rows)
         if len(dup):
             if dedup_rows:
@@ -612,13 +623,24 @@ with tab2:
         rep2.done(label, f"{len(rows)} 件 / {len(group_rows_by_package(rows))} 个包裹")
         sections.append((label, rows, key_prefix, extract_date_prefix(df)))
 
+    selected = []
     if customer_file:
-        _prepare(customer_file, "客人", "c", True)
+        selected.append((_select_dates(customer_file, "客人", "c"), "客人", "c", True))
     if influencer_file:
-        _prepare(influencer_file, "达人", "i", False)
+        selected.append((_select_dates(influencer_file, "达人", "i"), "达人", "i", False))
 
-    if customer_file or influencer_file:
+    if selected and C.run_button("生成拣货单和发货单"):
+        for args in selected:
+            _prepare(*args)
         rep2.render()
+        if not rep2.blocked:
+            import waterlabel_rules as wr
+            downloads=[]
+            for label, rows, key_prefix, date_prefix in sections:
+                if rows:
+                    downloads.extend([(label+"_拣货.csv",wr.to_csv_bytes(wr.make_pick_list(rows))),
+                                      (label+"_发货.pdf",wr.make_shipping_pdf(rows))])
+            if downloads: O.pack(downloads,"拣货与发货")
         for label, rows, key_prefix, date_prefix in sections:
             st.markdown(f"## {'客人水单' if key_prefix == 'c' else '深度达人单'}")
             show_section(label, rows, key_prefix, date_prefix)

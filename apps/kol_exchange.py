@@ -5,6 +5,9 @@
 import fitz  # PyMuPDF
 import pandas as pd
 import streamlit as st
+from nv_core import stop_page
+import workflow as W
+import operations as O
 
 import kol_exchange_rules as K
 import nv_core as C
@@ -17,18 +20,18 @@ C.hint("按<b>达人Handle</b>（slip 上的 Buyer ID）找到那一单：slip �
        "空白处<b>标绿写要发的款式 ｜ 库位 尺码</b>（表里「发货款式」列了几款就写几行，打包只看绿色）。"
        "对不上的不乱划，贴橙色「请核对」。")
 
-if not (pdf_file and csv_file):
-    st.stop()
+if not (pdf_file and csv_file) or not C.run_button("开始标注达人换货"):
+    stop_page()
 
 raw_df = pd.read_csv(csv_file, dtype=str).fillna("")
 try:
     table = K.read_table(raw_df)
 except ValueError as e:
     st.error(str(e))
-    st.stop()
+    stop_page()
 if table.empty:
     st.warning("换货表里没有内容。")
-    st.stop()
+    stop_page()
 
 cat_locs = {}
 if cat_file is not None:
@@ -64,13 +67,30 @@ if len(none):
 if len(skip):
     nvr.info(f"同一达人表里有几行，只用了日期最新的那行：跳过 {len(skip)} 行", "",
              detail=skip[["表第几行", "达人Handle"]].reset_index(drop=True))
+stock=C.latest("库存表")
+if stock:
+    st.caption("换货备货检查 · "+stock["name"]+" · 仅参考打包前账面库存，不扣库存。")
+    try:
+        shortages=O.exchange_stock(table,res.loc[res["slip页码"].fillna("").astype(str).ne(""),"表第几行"],C._csv_df(stock["raw"]))
+        if not shortages.empty:
+            nvr.check("部分换货款库存不足或无法确认",detail=shortages,fix="请核对库存、尺码及重复 SKU 后再打包。")
+    except (KeyError,ValueError,TypeError):
+        nvr.check("无法读取换货库存",fix="请检查库存表的 SKU编码、产品名称和当前库存列。")
+else:
+    st.caption("今天还没有库存表，未核对换货款库存。")
 nvr.render()
+O.compare_slips(res[show],pdf_file.getvalue(),pdf_out,"达人")
+repeat=res[res["达人Handle"].duplicated(keep=False)]
+if len(repeat):
+    st.warning("同一达人对应多行，请核对订单。")
+    st.dataframe(repeat[show],hide_index=True)
+st.caption(f"未取得 Tracking 后四位 {res['Tracking后四位'].fillna('').eq('').sum()} 行")
 
 c1, c2 = st.columns(2)
-c1.download_button("下载标注后的 slip PDF", data=pdf_out, file_name=f"达人单slip_换货已标注_{C.today()}.pdf",
-                   mime="application/pdf", type="primary")
-c2.download_button("下载核对清单 CSV", data=res.to_csv(index=False).encode("utf-8-sig"),
-                   file_name=f"达人换货_核对清单_{C.today()}.csv", mime="text/csv")
+W.download(c1, "下载标注后的 slip PDF", data=pdf_out, file_name=f"达人单slip_换货已标注_{C.today()}.pdf",
+                   mime="application/pdf", on_click="ignore", type="primary")
+W.download(c2, "下载核对清单 CSV", data=res.to_csv(index=False).encode("utf-8-sig"),
+                   file_name=f"达人换货_核对清单_{C.today()}.csv", on_click="ignore", mime="text/csv")
 
 # ── 给买单人员：Tracking 后四位 ──
 C.sec("Tracking 后四位（复制回换货表）")
@@ -106,7 +126,11 @@ if info["stamped_pages"]:
         with st.expander(_title(p), expanded=True):
             st.image(C.pdf_page_png(pdf_out, p), width="stretch")
     if rest_pages:
-        _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页）", [None] + rest_pages, key="kx_prev_pick",
-                             format_func=lambda i: "— 选一页 —" if i is None else _title(i))
-        if _pick is not None:
-            st.image(C.pdf_page_png(pdf_out, _pick), width="stretch")
+        @st.fragment
+        def preview_page():
+            _pick = st.selectbox(f"看其它页（{len(rest_pages)} 页）", [None] + rest_pages, key="kx_prev_pick",
+                                 format_func=lambda i: "— 选一页 —" if i is None else _title(i))
+            if _pick is not None:
+                st.image(C.pdf_page_png(pdf_out, _pick), width="stretch")
+
+        preview_page()
