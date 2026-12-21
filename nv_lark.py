@@ -223,7 +223,8 @@ def csv_to_df(raw: bytes):
         try:
             d = pd.read_csv(BytesIO(raw), dtype=str, keep_default_na=False, encoding=enc)
             d.columns = [str(c).strip() for c in d.columns]
-            return d
+            import waterlabel_type as WT
+            return WT.normalize_type_column(d)   # 水单类型/客诉类型 统一成「水单类型」
         except Exception:  # noqa: BLE001
             continue
     return None
