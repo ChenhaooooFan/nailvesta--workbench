@@ -16,6 +16,7 @@ import bchain_catalog as BC
 import kol_numbers as KN
 import nv_core as C
 import nv_lark
+import waterlabel_type as WT
 
 from nv_report import Report
 
@@ -502,6 +503,9 @@ def load_lark_data(file_bytes: bytes) -> pd.DataFrame:
         dtype={col: str for col in TEXT_COLUMNS},
         keep_default_na=True,
     )
+    df = WT.normalize_type_column(df)   # 列名去 BOM/空格 + 统一出「水单类型」列（新字段优先，兼容旧「客诉类型」）
+    if "日期" not in df.columns:
+        raise ValueError("缺少必要字段「日期」")
     df["日期"] = df["日期"].astype(str).str.strip()
 
     for col in TEXT_COLUMNS + ["Handle"]:
@@ -513,6 +517,14 @@ def load_lark_data(file_bytes: bytes) -> pd.DataFrame:
             df[col] = df[col].replace("", pd.NA)
 
     return df
+
+
+def check_type_field(df: pd.DataFrame) -> str:
+    """上传的表有没有「水单类型」（或旧「客诉类型」）字段。返回 '' 表示有；否则返回要显示的错误。"""
+    if WT.type_field_status(df) == "missing" and WT.TYPE_COL not in df.columns:
+        return ("这份表里找不到「水单类型」列（旧版叫「客诉类型」），所以没法区分深度达人和客户单。"
+                "请回 Lark 导出时把「水单类型」列带上再上传。")
+    return ""
 
 
 def count_corrupted_order_ids(df: pd.DataFrame) -> int:
@@ -567,7 +579,7 @@ def filter_orders_for_date(df, target_date):
     has_shipping = df["Shipping Info"].notna() if "Shipping Info" in df.columns else pd.Series([False] * len(df), index=df.index)
     type_a = is_date & has_order_id & has_shipping
 
-    is_deep_kol = (df["客诉类型"] == "深度达人") if "客诉类型" in df.columns else pd.Series([False] * len(df), index=df.index)
+    is_deep_kol = df["水单类型"].map(WT.is_kol_value) if "水单类型" in df.columns else pd.Series([False] * len(df), index=df.index)
     has_addr = df["地址"].notna() if "地址" in df.columns else pd.Series([False] * len(df), index=df.index)
     has_kol_name = (
         df["达人Name"].notna() if "达人Name" in df.columns
@@ -600,7 +612,7 @@ def split_orders_by_type(orders: pd.DataFrame) -> dict:
     else:
         is_ret = pd.Series([False] * len(orders), index=orders.index)
 
-    is_kol = orders["客诉类型"] == "深度达人"
+    is_kol = orders["水单类型"].map(WT.is_kol_value) if "水单类型" in orders.columns else pd.Series([False] * len(orders), index=orders.index)
 
     return {
         "kol":               orders[ is_kol].copy(),
@@ -611,7 +623,7 @@ def split_orders_by_type(orders: pd.DataFrame) -> dict:
 
 
 def is_kol_order(row) -> bool:
-    return _clean_str(row.get("客诉类型")) == "深度达人"
+    return WT.is_kol_value(row.get("水单类型"))
 
 
 def _get_kol_name(row) -> str:
@@ -789,7 +801,7 @@ def validate_address_info(row, label_kind: str = "正常发货") -> list:
             "影响Label": label_kind,
             "对象": role,
             "订单号": _clean_str(row.get("Order ID")),
-            "客诉类型": _clean_str(row.get("客诉类型")),
+            "水单类型": _clean_str(row.get("水单类型")),
             "问题等级": level,
             "问题字段": field,
             "问题说明": message,
@@ -847,7 +859,7 @@ def build_address_issue_report(orders: pd.DataFrame, label_kind: str = "正常�
     all_issues = []
     if orders is None or len(orders) == 0:
         return pd.DataFrame(columns=[
-            "影响Label", "对象", "订单号", "客诉类型", "问题等级", "问题字段",
+            "影响Label", "对象", "订单号", "水单类型", "问题等级", "问题字段",
             "问题说明", "解析姓名", "解析电话", "解析地址一", "解析地址二",
             "解析城市", "解析州", "解析邮编", "原始地址信息",
         ])
@@ -1646,6 +1658,7 @@ def read_file(f) -> pd.DataFrame:
         df = pd.read_excel(f, dtype={c: str for c in _ID_LIKE_COLS})
     else:
         df = pd.read_csv(f, dtype={c: str for c in _ID_LIKE_COLS})
+    df = WT.normalize_type_column(df)
     for c in _ID_LIKE_COLS:
         if c in df.columns:
             df[c] = df[c].astype(str).str.strip().str.replace(
@@ -1659,12 +1672,12 @@ def read_file(f) -> pd.DataFrame:
 def excluded_rows_report(df: pd.DataFrame, target_date: str, kept: pd.DataFrame, only_kol: bool = False) -> pd.DataFrame:
     """当天有记录、但因为缺 Order ID / Shipping Info / 地址 / 达人名 没进水单的行（以前直接被排除、没有任何提示）"""
     day = df[df["日期"] == target_date]
-    if only_kol and "客诉类型" in day.columns:
-        day = day[day["客诉类型"] == "深度达人"]
+    if only_kol and "水单类型" in day.columns:
+        day = day[day["水单类型"].map(WT.is_kol_value)]
     out = day.loc[~day.index.isin(kept.index)]
     rows = []
     for _, r in out.iterrows():
-        kol = _clean_str(r.get("客诉类型")) == "深度达人"
+        kol = WT.is_kol_value(r.get("水单类型"))
         miss = []
         if kol:
             if not _clean_str(r.get("地址")):
@@ -1679,15 +1692,15 @@ def excluded_rows_report(df: pd.DataFrame, target_date: str, kept: pd.DataFrame,
         if not miss:
             continue
         rows.append({
-            "客诉类型": _clean_str(r.get("客诉类型")),
+            "水单类型": _clean_str(r.get("水单类型")),
             "Order ID / Handle": _clean_str(r.get("Order ID")) or _clean_str(r.get("Handle")) or _clean_str(r.get("达人Name")),
             "款式": _clean_str(r.get("Product Name")) or _clean_str(r.get("款式")),
             "缺了什么": "、".join(miss),
         })
-    return pd.DataFrame(rows, columns=["客诉类型", "Order ID / Handle", "款式", "缺了什么"])
+    return pd.DataFrame(rows, columns=["水单类型", "Order ID / Handle", "款式", "缺了什么"])
 
 
-_ADDR_SHOW_COLS = ["影响Label", "订单号", "客诉类型", "问题字段", "问题说明",
+_ADDR_SHOW_COLS = ["影响Label", "订单号", "水单类型", "问题字段", "问题说明",
                    "解析姓名", "解析电话", "解析地址一", "解析城市", "解析州", "解析邮编", "原始地址信息"]
 
 

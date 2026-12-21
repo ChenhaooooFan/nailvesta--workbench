@@ -45,6 +45,7 @@ import operations as O
 
 
 # 计算部分在 waterlabel_rules.py（12-07 拆分，内容原样搬过去）。这里只放页面。
+import waterlabel_type as WT
 from waterlabel_rules import (  # noqa: F401
     BC,
     BCHAIN_LOCATION_LABEL,
@@ -135,6 +136,7 @@ from waterlabel_rules import (  # noqa: F401
     kol_numbers_to_report,
     letter,
     load_lark_data,
+    check_type_field,
     make_pick_list,
     make_shipping_pdf,
     merge_notice_to_report,
@@ -183,11 +185,24 @@ with tab1:
     if lark_file_1 is None:
         pass
     else:
-        df1 = load_lark_data(lark_file_1.read())
+        try:
+            df1 = load_lark_data(lark_file_1.read())
+        except Exception as e:  # noqa: BLE001
+            st.error(f"文件读取失败：{e}。请确认上传的是 Lark 直接导出的 CSV。")
+            st.stop()
+        _miss_t1 = check_type_field(df1)
+        if _miss_t1:
+            st.error("缺少必要字段：" + _miss_t1)
+            st.stop()
         if "打包 Tracking No." in df1:
             missing=df1["打包 Tracking No."].fillna("").astype(str).str.strip().eq("")
             st.caption(f"整份文件共 {len(df1)} 行，{missing.sum()} 行等待 Tracking，{(~missing).sum()} 行已有 Tracking。")
         rep1 = Report("水单")
+        _cf1 = WT.conflict_rows(df1)
+        if len(_cf1):
+            rep1.check(f"{len(_cf1)} 行「水单类型」和旧字段「客诉类型」内容不一致（已以「水单类型」为准）",
+                       "两列同时存在且都有值、但值不一样。", fix="回 Lark 确认这些行的类型是否正确。",
+                       detail=_cf1[[c for c in ["日期", "Order ID", "Handle", "水单类型", "客诉类型"] if c in _cf1.columns]])
         _bad_oid = count_corrupted_order_ids(df1)
         if _bad_oid:
             rep1.stop(f"{_bad_oid} 行 Order ID 变成了科学计数法（如 5.77E+17）",
@@ -239,15 +254,15 @@ with tab1:
                     rep1.render()
                     st.warning(f"{sel_date_1} 没有可发货订单")
                 else:
-                    with st.expander("客诉类型分布", expanded=False):
-                        type_counts = orders_1["客诉类型"].fillna("(空)").value_counts()
+                    with st.expander("水单类型分布", expanded=False):
+                        type_counts = orders_1["水单类型"].fillna("(空)").value_counts()
                         st.dataframe(
-                            type_counts.rename_axis("客诉类型").reset_index(name="单数"),
+                            type_counts.rename_axis("水单类型").reset_index(name="单数"),
                             width="stretch", hide_index=True,
                         )
 
                     with st.expander("订单预览", expanded=False):
-                        preview_cols = ["Order ID", "客诉类型", RETURN_LABEL_COL,
+                        preview_cols = ["Order ID", "水单类型", RETURN_LABEL_COL,
                                         "Product Name", "款式",
                                         "Full SKU", SIZE_COL, "Size",
                                         "达人Name", "Handle", "地址", "Shipping Info"]
@@ -344,7 +359,7 @@ with tab1:
                                 st.info("今日无深度达人退货")
                             else:
                                 with st.expander(f"查看 {len(return_kol_orders)} 单详情", expanded=False):
-                                    ret_kol_cols = ["Order ID", "客诉类型", "款式", "Handle", "达人Name", "地址"]
+                                    ret_kol_cols = ["Order ID", "水单类型", "款式", "Handle", "达人Name", "地址"]
                                     ret_kol_preview = return_kol_orders[
                                         [c for c in ret_kol_cols if c in return_kol_orders.columns]
                                     ]
@@ -358,7 +373,7 @@ with tab1:
                                 st.info("今日无客户退货")
                             else:
                                 with st.expander(f"查看 {len(return_cust_orders)} 单详情", expanded=False):
-                                    ret_cust_cols = ["Order ID", "客诉类型", "Product Name", "Shipping Info"]
+                                    ret_cust_cols = ["Order ID", "水单类型", "Product Name", "Shipping Info"]
                                     ret_cust_preview = return_cust_orders[
                                         [c for c in ret_cust_cols if c in return_cust_orders.columns]
                                     ]
@@ -386,18 +401,35 @@ with tab1:
     lark_file_kol = C.file_input("深度达人单", "深达水单表（Lark 导出 CSV）", key="lark_kol", types=["csv"], optional=True, auto=False)
 
     if lark_file_kol is not None:
-        df_kol = load_lark_data(lark_file_kol.read())
+        try:
+            df_kol = load_lark_data(lark_file_kol.read())
+        except Exception as e:  # noqa: BLE001
+            st.error(f"文件读取失败：{e}。请确认上传的是 Lark 直接导出的 CSV。")
+            st.stop()
         rep_k = Report("深达水单BeeShip")
         all_dates_kol = sorted(
             [d for d in df_kol["日期"].dropna().unique()
              if re.match(r"^\d{4}/\d{1,2}/\d{1,2}$", str(d))],
             key=lambda x: datetime.strptime(x, "%Y/%m/%d"), reverse=True,
         )
-        if not all_dates_kol:
-            st.error("深达 CSV 中找不到合法日期")
-        elif "客诉类型" not in df_kol.columns or not (df_kol["客诉类型"] == "深度达人").any():
-            st.error("这份表里没有深度达人记录，请检查上传的表格。")
+        _miss_tk = check_type_field(df_kol)
+        if not _miss_tk and not ({"达人Name", "地址"} & set(df_kol.columns)):
+            st.warning("文件类型可能不对：这份表没有「达人Name」「地址」列，不像深达水单表。")
+        _kol_mask = df_kol["水单类型"].map(WT.is_kol_value) if "水单类型" in df_kol.columns else None
+        if _miss_tk:
+            st.error("缺少必要字段：" + _miss_tk)
+        elif not all_dates_kol:
+            st.error("深达 CSV 中找不到合法日期（日期格式应为 2026/12/20）")
+        elif not _kol_mask.any():
+            _types = sorted({str(x) for x in df_kol["水单类型"].dropna().unique()})[:8]
+            st.error("这份表读取正常、也有「水单类型」列，但里面没有「深度达人」的记录"
+                     + (f"（现有类型：{'、'.join(_types)}）" if _types else "（该列全是空的）")
+                     + "。如果上传的是普通水单，请到第一步上传；否则回 Lark 检查导出的视图。")
         else:
+            _cfk = WT.conflict_rows(df_kol)
+            if len(_cfk):
+                rep_k.check(f"{len(_cfk)} 行「水单类型」和旧字段「客诉类型」内容不一致（已以「水单类型」为准）",
+                            "两列同时存在且都有值、但值不一样。", fix="回 Lark 确认这些行的类型是否正确。")
             sel_date_kol = st.selectbox(
                 "深达发货日期（默认最晚）",
                 options=all_dates_kol, index=0,

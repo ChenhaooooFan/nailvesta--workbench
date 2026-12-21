@@ -19,6 +19,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import pandas as pd
 
 import bchain_catalog as BC
+import waterlabel_type as WT
 from nv_parsers import name_key as _nk, parse_shopify_slip, parse_tiktok_picking, resolve_nail_sku
 
 SIZES = ("S", "M", "L")
@@ -163,12 +164,14 @@ TABLE_SIGNS = [
     ("未发出包裹信息记录表", {"未发出款式", "加库存状态"}),
     ("退货入库明细", {"款式英文名", "是否加库存"}),
     ("深度达人单", {"达人Name", "款式", "Size"}),
-    ("新普通水单", {"Product Name", "Size'", "客诉类型"}),
+    ("新普通水单", {"Product Name", "Size'", "水单类型"}),   # 旧「客诉类型」在 identify_table 里等同
 ]
 
 
 def identify_table(df: pd.DataFrame) -> str:
-    cols = {str(c).strip() for c in df.columns}
+    cols = {WT.norm_name(c) for c in df.columns}
+    if WT.OLD_TYPE_COL in cols:          # 旧表头「客诉类型」当作「水单类型」（「客诉类型（客诉表）」不算）
+        cols.add(WT.TYPE_COL)
     for name, need in TABLE_SIGNS:
         if need <= cols:
             return name
@@ -334,15 +337,15 @@ def rule_b4(df, T: date, inv: Inventory) -> SourceResult:
 
 
 def rule_normal_water(df, T: date, inv: Inventory) -> SourceResult:
-    """新普通水单｜当天；排除客诉类型含 深达/深度达人。每款 1 件。"""
+    """新普通水单｜当天；排除水单类型含 深达/深度达人。每款 1 件。"""
     res = SourceResult("普通水单（当天）")
     for i, r in df.iterrows():
         if parse_day(r.get("日期")) != T:
             continue
         row_no = str(i + 2)
         order = txt(r.get("Order ID")) or txt(r.get("Handle"))
-        if re.search("深达|深度达人", txt(r.get("客诉类型"))):
-            res.infos.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "说明": "客诉类型是深达 → 归深达单算，这里跳过"})
+        if re.search("深达|深度达人", (WT.norm_val(r.get("水单类型")) or WT.norm_val(r.get("客诉类型")))):
+            res.infos.append({"来源": res.name, "表第几行": row_no, "订单/记录": order, "说明": "水单类型是深达 → 归深达单算，这里跳过"})
             continue
         styles = split_styles(r.get("Product Name"))
         if not styles:
