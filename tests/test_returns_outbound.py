@@ -32,13 +32,15 @@ def test_returns_rules():
     ])
     r = R.rule_returns(df, T, _inv())
     got = {(m["SKU"], m["数量"], m["表第几行"]) for m in r.moves}
-    assert got == {("NWF010-M", 1, "2"), ("NWF010-L", 1, "2"), ("NPF017-L", 2, "3"), ("NXX999-M", 1, "6")}
-    assert r.picked_rows == 3
+    # 12/21 起：更早日期（第 7 行，12/14）也补算
+    assert got == {("NWF010-M", 1, "2"), ("NWF010-L", 1, "2"), ("NPF017-L", 2, "3"), ("NXX999-M", 1, "6"),
+                   ("NOF041-M", 3, "7")}
+    assert r.picked_rows == 4
     assert [i["说明"] for i in r.infos] == ["已处理过（已加库存），跳过"]
     probs = [p["问题"] for p in r.problems]
     assert any("是否加库存是空的" in p for p in probs)
-    assert any("更早日期" in p for p in probs)
-    assert {m["表第几行"] for m in r.marks} == {"2", "3", "6"}
+    assert not any("更早日期" in p for p in probs)
+    assert {m["表第几行"] for m in r.marks} == {"2", "3", "6", "7"}
     assert all(m["要改成"] == "是否加库存 = 已加库存" for m in r.marks)
 
 
