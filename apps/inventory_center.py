@@ -4,11 +4,12 @@
 # 其它出库 / 未发出包裹 / 退货入库）。规则以《NailVesta 库存核算规则》为准：
 #   · 各张 Lark 总表直接导出（不用 filter），程序按规则自动挑出当天该算的记录
 #   · 达人换货：前一天；原款+原款尺码加回，「发货款式【旧】」里每款按发货尺码扣
-#   · 其它出库：当天 + 扣减更新状态为空；更早没扣的单独列出
+#   · 其它出库：日期 ≤ 核算日 + 扣减更新状态=未扣减（更早日期漏扣的会补上；晚于核算日不算）
 #   · B4：履约时间=当天 + 已打包 + 有赠品
 #   · 普通水单：当天（排除水单类型=深达（兼容旧名客诉类型））；深达水单：前一天
 #   · 未发出包裹：处理状态=已发货 且 加库存状态=待减库存；只算有原款式+换货款式的（无原款式=Auction/Freebie/B4 追款，排除）
-#   · 退货入库：处理日期=当天 且 还没加库存
+#   · 退货入库：处理日期 ≤ 核算日 + 是否加库存=待加库存（更早日期漏加的会补上；晚于核算日不算）
+#   · 这两张表防重复：Lark 状态栏 + 页面上「确认已核算」记下的指纹（见 inv_ledger.py）
 # 第一阶段只读 Lark：算完给出「请去 Lark 标记已处理」清单，人工勾。
 # 以后接 Lark 用户身份后，「上传总表」换成自动读取，页面其余不变。
 import hashlib
@@ -23,11 +24,17 @@ from nv_core import stop_page
 import workflow as W
 import operations as O
 
+import inv_ledger as L
+import ledger_ui as LUI
 import inv_rules as R
 import nv_core as C
 from nv_report import Report
 
 REPORT_SLOT = st.container()
+
+# 刚点过确认 / 撤销（页面重跑了，核算结果已收起）：在最上面显示结果和撤销；刚核算完的那一次，同样的东西放在结果卡里
+if not st.session_state.get("nv_run_开始核算库存"):
+    LUI.panel("A", st.session_state.get("A_pending"), "top")
 
 # ───────────────────────── 1. 核算日 ─────────────────────────
 la_today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
@@ -58,7 +65,7 @@ for f in new_files or []:
         C.put_file(_k, f.name, f.getvalue())
     else:
         unknown.append(f.name)
-C.hint("各张 Lark 总表直接导出、不用 filter，程序按《库存核算规则》自动挑：当天 = 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
+C.hint("各张 Lark 总表直接导出、不用 filter，程序按《库存核算规则》自动挑：当天 = B4 · 普通水单；前一天 = 达人换货 · 深达水单；<b>其它出库 · 退货入库 = 核算日及以前、还没标「已扣减 / 已加库存」的记录</b>（更早日期漏掉的会补上，晚于核算日的不算）。"
        "传过的文件会存进今日文件，B4 标注、水单、拣货单也能直接用；同一张表传了好几次，用最新的那份。", fold=True)
 
 shared = C.tables_today()
@@ -114,7 +121,11 @@ if len(dup):
 inv = R.Inventory(inv_df, stock_col)
 
 # ───────────────────────── 3. 特殊订单 ─────────────────────────
-results, overview, missing = R.run_special(tables, T, Y, inv)
+# 其它出库 / 退货入库：已在页面上「确认已核算」过、但 Lark 还没标状态的记录不再算（见 inv_ledger.py）。
+results, overview, missing = R.run_special(tables, T, Y, inv, done=L.confirmed())
+_LABEL = {"其它出库（当天·未扣减）": "其它出库（≤核算日·未扣减）", "退货入库（当天·未加库存）": "退货入库（≤核算日·待加库存）"}
+for _o in overview:
+    _o["来源"] = _LABEL.get(_o["来源"], _o["来源"])
 if missing:
     nvr.check(f"这 {len(missing)} 张表没放进来 → 这部分完全没算", "、".join(missing),
               fix="从 Lark 导出补上；如果今天确实没有这类记录，也建议照样导出放进来，程序会显示「0 条」。")
@@ -179,9 +190,10 @@ for r in results:
     p = pd.DataFrame(r.problems)
     for q, g in p.groupby("问题", sort=False):
         cols = [c for c in ["表第几行", "订单/记录", "日期", "款式", "尺码", "数量", "SKU"] if c in g.columns]
-        nvr.check(f"{r.name}：{q}", detail=g[cols])
+        nvr.check(f"{_LABEL.get(r.name, r.name)}：{q}", detail=g[cols])
 
-marks = pd.DataFrame([m for r in results for m in r.marks])
+_new_fps = [m["_fp"] for r in results for m in r.marks if m.get("_fp") and "只差标记" not in m["要改成"]]
+marks = pd.DataFrame([{k: v for k, v in m.items() if k != "_fp"} for r in results for m in r.marks])
 if len(marks):
     nvr.check(f"算完后请去 Lark 把这 {len(marks)} 条记录标成已处理（程序目前只读，不会自动改）",
               "不标的话，下次核算会被当成还没处理、再算一次。",
@@ -189,8 +201,16 @@ if len(marks):
 
 infos = pd.DataFrame([i for r in results for i in r.infos])
 if len(infos):
+    infos["来源"] = infos["来源"].replace(_LABEL)
     nvr.info(f"{len(infos)} 条按规则正常跳过（已处理过的 / 配件 / 空行 / 深达归深达表…）",
              detail=infos[[c for c in ["来源", "表第几行", "订单/记录", "款式", "说明"] if c in infos.columns]])
+
+_late = moves[moves["说明"].astype(str).str.contains("补算")] if len(moves) and "说明" in moves else moves.iloc[0:0]
+if len(_late):
+    nvr.done(f"补算了 {len(_late)} 条更早日期的退货入库 / 其它出库记录（Lark 里还是「待加库存 / 未扣减」）",
+             "这是新规则：核算日及以前还没标已处理的都会算。请确认这些确实还没加减过库存；已经处理过的，去 Lark 把状态改成已处理，不要用本次结果。",
+             detail=_late[[c for c in ["来源", "表第几行", "款式", "尺码", "SKU", "数量", "说明"] if c in _late.columns]]
+             .assign(来源=lambda x: x["来源"].replace(_LABEL)))
 
 no_sku = moves[~moves["SKU"].isin(inv.skus)] if len(moves) else moves
 if len(no_sku):
@@ -257,6 +277,13 @@ O.ledger("A",T,_detail)
 _n_neg = int((inv_out["核算后"] < 0).sum())
 _n_chg = int((net != 0).sum())
 
+# 只有这次核算没有「不能直接用」的问题，才允许之后点「确认已核算」；有问题的这次什么都不记
+_pend = None if nvr.blocked or not _new_fps else {"fps": _new_fps, "T": T.isoformat()}
+if _pend:
+    st.session_state["A_pending"] = _pend
+else:
+    st.session_state.pop("A_pending", None)
+
 with REPORT_SLOT:
     if not nvr.blocked:
         nvr.verdict = "算好了，可以粘回 Lark 库存表"
@@ -272,6 +299,7 @@ with REPORT_SLOT:
                           + ("<br>已经自动交给「TikTok 库存同步」和「Shopify 库存同步」，那两页直接用，不用再导出库存表。"
                              if relay_ok else
                              ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 TikTok / Shopify 库存同步。" if T != la_today else "")))
+            LUI.panel("A", _pend, "card")
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(_col_text, f"复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)
@@ -327,13 +355,13 @@ show_changes()
 
 if len(moves):
     with st.expander(f"每一件是怎么算的（{len(moves)} 条明细）"):
-        st.dataframe(moves, hide_index=True, width="stretch")
+        st.dataframe(moves.assign(来源=moves["来源"].replace(_LABEL)), hide_index=True, width="stretch")
 
 out = BytesIO()
 with pd.ExcelWriter(out, engine="openpyxl") as w:
     view.to_excel(w, index=False, sheet_name="核算后库存")
     if len(moves):
-        moves.assign(核算日=T.strftime("%Y/%m/%d")).to_excel(w, index=False, sheet_name="加减明细")
+        moves.assign(核算日=T.strftime("%Y/%m/%d"), 来源=moves["来源"].replace(_LABEL)).to_excel(w, index=False, sheet_name="加减明细")
     if len(marks):
         marks.to_excel(w, index=False, sheet_name="请去Lark标记已处理")
     ck = nvr.checklist_df()

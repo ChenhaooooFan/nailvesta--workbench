@@ -6,6 +6,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
+import inv_ledger as _L
 import inv_rules as R
 import nv_core as C
 import nv_lark
@@ -42,7 +43,7 @@ def _special():
     num_cols = [c for c in inv_df.columns if c == "当前库存" or re.match(r"^\s*\d{1,2}/\d{1,2}\s*$", c)]
     inv = R.Inventory(inv_df, num_cols[-1] if num_cols else "SKU编码")
     tables = {k: (v["fname"], v["df"]) for k, v in tabs_today.items() if k in R.SPECIAL_SOURCES}
-    return R.run_special(tables, T, Y, inv)
+    return R.run_special(tables, T, Y, inv, done=_L.confirmed())
 
 
 try:

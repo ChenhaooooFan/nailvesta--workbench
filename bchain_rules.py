@@ -240,9 +240,9 @@ def rule_giftbox_bchain(tk_files: List[Tuple[str, bytes]], parse_tk=parse_tiktok
     return res
 
 
-def run(tables: Dict[str, Tuple[str, pd.DataFrame]], T: date, Y: date, inv: BChainInventory):
+def run(tables: Dict[str, Tuple[str, pd.DataFrame]], T: date, Y: date, inv: BChainInventory, done=None):
     """特殊订单各表里的 B 链商品。返回 (results, overview, missing)，格式同 inv_rules.run_special。"""
-    results, _, missing = R.run_special(tables, T, Y, inv)
+    results, _, missing = R.run_special(tables, T, Y, inv, done=done)
     results = [_keep_only_bchain(r, inv) for r in results]
     overview, it = [], iter(results)
     for kind in R.SPECIAL_SOURCES:
