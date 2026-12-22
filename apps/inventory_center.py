@@ -25,56 +25,16 @@ import workflow as W
 import operations as O
 
 import inv_ledger as L
+import ledger_ui as LUI
 import inv_rules as R
 import nv_core as C
 from nv_report import Report
 
 REPORT_SLOT = st.container()
 
-def _confirm_cb(fps, day):
-    batch, ok, err = L.confirm(fps, day, C.now_la(), C.current_user() or "")
-    st.session_state["ic_confirm_msg"] = (len(fps), ok, err)
-
-
-def _undo_cb(batch):
-    ok, err = L.undo(batch, C.now_la(), C.current_user() or "")
-    st.session_state["ic_confirm_msg"] = (-1, ok, err)
-
-
-def _confirm_ui(pend, where):
-    """退货入库 / 其它出库：把粘回库存之后的这批记录记成「已核算」。只有点这个按钮才记；上传、预览、重新算都不记。
-    pend = {"fps": [...], "T": 核算日}，只在这次核算没有「不能直接用」的问题时才有。
-    （点按钮会让页面重跑一遍，而「开始核算库存」只管点的那一次，所以核算结果会收起来，这里显示结果和撤销。）"""
-    msg = st.session_state.pop("ic_confirm_msg", None)
-    if msg:
-        n, ok, err = msg
-        if n < 0:
-            st.info("已撤销那一批「已核算」记录，它们会重新参与核算。" + ("" if ok else f"（云端存档没写上：{err}）"))
-        elif ok:
-            st.success(f"已记下这 {n} 条退货入库 / 其它出库为「已核算」，以后不会再算。别忘了去 Lark 把状态也标上（清单在下载的 Excel 里）。")
-        else:
-            st.warning(f"已记在本机（{n} 条），但没存进 Lark 数据存档：{err}。重启服务器后这条记录会丢，"
-                       "所以请务必去 Lark 把状态标成「已加库存 / 已扣减」。")
-    fps = (pend or {}).get("fps") or []
-    if fps:
-        already = set(fps) <= L.confirmed()
-        st.markdown("<div class='nv-flabel'>退货入库 / 其它出库：确认已核算</div>", unsafe_allow_html=True)
-        C.hint(f"核算日 <b>{(pend or {}).get('T', '')}</b>。把核算后库存<b>粘回 Lark 库存表之后</b>再点。点了之后，这 {len(fps)} 条以后不会再被算"
-               "（防止 Lark 状态标晚了、忘了而重复加减）；上传文件、看结果、重新算都不会记。点错了可以在下面撤销。")
-        st.button(f"确认这 {len(fps)} 条已核算" if not already else f"这 {len(fps)} 条已确认过",
-                  key=f"ic_confirm_{where}", disabled=already, on_click=_confirm_cb, args=(fps, (pend or {}).get("T")))
-    bs = L.batches()
-    if bs:
-        with st.expander(f"已确认过的批次（{len(bs)} 批，点错了可以撤销）"):
-            for b in bs[:10]:
-                x, y = st.columns([4, 1], vertical_alignment="center")
-                x.write(f"{b['ts'][5:16].replace('T', ' ')} · {b['who']} · 核算日 {b['T']} · {b['n']} 条")
-                y.button("撤销", key=f"ic_undo_{where}_{b['batch']}", on_click=_undo_cb, args=(b["batch"],))
-
-
 # 刚点过确认 / 撤销（页面重跑了，核算结果已收起）：在最上面显示结果和撤销；刚核算完的那一次，同样的东西放在结果卡里
 if not st.session_state.get("nv_run_开始核算库存"):
-    _confirm_ui(st.session_state.get("ic_pending"), "top")
+    LUI.panel("A", st.session_state.get("A_pending"), "top")
 
 # ───────────────────────── 1. 核算日 ─────────────────────────
 la_today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
@@ -320,9 +280,9 @@ _n_chg = int((net != 0).sum())
 # 只有这次核算没有「不能直接用」的问题，才允许之后点「确认已核算」；有问题的这次什么都不记
 _pend = None if nvr.blocked or not _new_fps else {"fps": _new_fps, "T": T.isoformat()}
 if _pend:
-    st.session_state["ic_pending"] = _pend
+    st.session_state["A_pending"] = _pend
 else:
-    st.session_state.pop("ic_pending", None)
+    st.session_state.pop("A_pending", None)
 
 with REPORT_SLOT:
     if not nvr.blocked:
@@ -339,7 +299,7 @@ with REPORT_SLOT:
                           + ("<br>已经自动交给「TikTok 库存同步」和「Shopify 库存同步」，那两页直接用，不用再导出库存表。"
                              if relay_ok else
                              ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 TikTok / Shopify 库存同步。" if T != la_today else "")))
-            _confirm_ui(_pend, "card")
+            LUI.panel("A", _pend, "card")
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(_col_text, f"复制核算后库存（{len(inv_out)} 行）", key="inv", primary=True)

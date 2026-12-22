@@ -273,13 +273,13 @@ def _late_note(d: date, T: date, note: str) -> str:
 
 def rule_other_outbound(df, T: date, inv: Inventory, done=None) -> SourceResult:
     """其它出库｜日期 ≤ 核算日 + 扣减更新状态=未扣减 → 按「出库款式 SKU + 尺码」扣出库数量。
-    （12/21 起：以前只认当天，更早日期还没扣的会漏。晚于核算日的不算。B 链页仍按当天，没动。）
+    （12/21 起：以前只认当天，更早日期还没扣的会漏。晚于核算日的不算。美甲页和 B 链页同一套规则。）
     已扣减 → 已处理过，跳过；状态空 → 不算，要核对。子记录（有父记录）按独立一行算。
     done：本程序已确认核算过的记录指纹（见 inv_ledger.py）；Lark 里还没标「已扣减」的也不会再算。"""
     res = SourceResult("其它出库（当天·未扣减）")
     bmode = getattr(inv, "is_bchain", False)
     done = done or set()
-    fps = [] if bmode else row_fingerprints(df, "out", OUT_FP_COLS)
+    fps = row_fingerprints(df, "out", OUT_FP_COLS)
     for n, (i, r) in enumerate(df.iterrows()):
         d = parse_day_any(r.get("日期"))
         style = txt(r.get("出库款式"))
@@ -295,19 +295,12 @@ def rule_other_outbound(df, T: date, inv: Inventory, done=None) -> SourceResult:
             if d == T and status != OUT_DONE and not bmode:
                 res.infos.append({**base, "说明": "B 链商品 → 在「B 链库存扣减」页扣，这里不算"})
             continue
-        if bmode:                                    # B 链页：规则不变，只认当天
-            if d is None or d != T:
-                if d is not None and d < T and status == OUT_TODO:
-                    res.problems.append({**base, "日期": txt(r.get("日期"))[:10],
-                                         "问题": "更早日期还是「未扣减」→ 这次没算，请确认要不要补扣"})
-                continue
-        else:                                        # 美甲：≤核算日 + 未扣减
-            if d is None:
-                if status == OUT_TODO:
-                    res.problems.append({**base, "问题": "日期没填或看不懂，状态是「未扣减」→ 没算，请补上日期"})
-                continue
-            if d > T:                                # 晚于核算日：不提前算
-                continue
+        if d is None:                                # 美甲 / B 链都一样：≤核算日 + 未扣减
+            if status == OUT_TODO:
+                res.problems.append({**base, "问题": "日期没填或看不懂，状态是「未扣减」→ 没算，请补上日期"})
+            continue
+        if d > T:                                    # 晚于核算日：不提前算
+            continue
         if status == OUT_DONE:
             if d == T:
                 res.infos.append({**base, "说明": "已处理过（已扣减），跳过"})
@@ -317,7 +310,8 @@ def rule_other_outbound(df, T: date, inv: Inventory, done=None) -> SourceResult:
                                  "问题": f"扣减更新状态是{'空的' if not status else '「' + status + '」'}"
                                          " → 不算（是该扣的就改成「未扣减」后重跑；已扣过的就改成「已扣减」）"})
             continue
-        if not bmode and fps[n] in done:
+        if fps[n] in done:
+            res.bchain_rows.add(row_no)
             res.infos.append({**base, "说明": "本程序已确认核算过（Lark 还没标「已扣减」）→ 不重复扣"})
             res.marks.append({"表": "其它出库扣减", "表第几行": row_no, "款式": style, "尺码": txt(r.get("尺码")),
                               "要改成": "扣减更新状态 = 已扣减（之前已核算过，只差标记）", "_fp": fps[n]})
@@ -332,7 +326,7 @@ def rule_other_outbound(df, T: date, inv: Inventory, done=None) -> SourceResult:
             if not q or q < 0:
                 res.problems.append({**base, "问题": f"出库数量「{raw_q}」不是有效数字 → 没算"})
                 continue
-        note = "其它出库" if bmode else _late_note(d, T, "其它出库")
+        note = _late_note(d, T, "其它出库")
         n0 = len(res.moves)
         if bmode:
             _add(res, inv, row_no, base["订单/记录"], style, r.get("尺码"), -q, sku_hint=sku_base, note=note)
@@ -344,11 +338,8 @@ def rule_other_outbound(df, T: date, inv: Inventory, done=None) -> SourceResult:
                 continue
             _add_by_sku(res, inv, base, sku_base, sz, -q, note)
         if len(res.moves) > n0:      # 真的扣了才让人去标；没算成的留着，下次还会提醒
-            mk = {"表": "其它出库扣减", "表第几行": row_no, "款式": style, "尺码": txt(r.get("尺码")),
-                  "要改成": "扣减更新状态 = 已扣减"}
-            if not bmode:
-                mk["_fp"] = fps[n]
-            res.marks.append(mk)
+            res.marks.append({"表": "其它出库扣减", "表第几行": row_no, "款式": style, "尺码": txt(r.get("尺码")),
+                              "要改成": "扣减更新状态 = 已扣减", "_fp": fps[n]})
     return res
 
 
@@ -460,13 +451,13 @@ def rule_unshipped(df, inv: Inventory) -> SourceResult:
 
 def rule_returns(df, T: date, inv: Inventory, done=None) -> SourceResult:
     """退货入库｜处理日期 ≤ 核算日 + 是否加库存=待加库存 → 「款式 SKU」拼 S/M/L 各栏数量加回（一行可多个尺码）。
-    （12/21 起：以前只认当天，更早日期还没加的会漏。晚于核算日的不算。B 链页仍按当天，没动。）
+    （12/21 起：以前只认当天，更早日期还没加的会漏。晚于核算日的不算。美甲页和 B 链页同一套规则。）
     已加库存 → 已处理过，跳过；状态空 → 不算，要核对。
     done：本程序已确认核算过的记录指纹（见 inv_ledger.py）；Lark 里还没标「已加库存」的也不会再算。"""
     res = SourceResult("退货入库（当天·未加库存）")
     bmode = getattr(inv, "is_bchain", False)
     done = done or set()
-    fps = [] if bmode else row_fingerprints(df, "ret", RET_FP_COLS)
+    fps = row_fingerprints(df, "ret", RET_FP_COLS)
     for n, (i, r) in enumerate(df.iterrows()):
         row_no = str(i + 2)
         style = txt(r.get("款式英文名"))
@@ -481,19 +472,12 @@ def rule_returns(df, T: date, inv: Inventory, done=None) -> SourceResult:
             if d == T and status != RET_DONE and not bmode:
                 res.infos.append({**base, "说明": "B 链商品 → 在「B 链库存扣减」页加回，这里不算"})
             continue
-        if bmode:                                    # B 链页：规则不变，只认当天
-            if d is None or d != T:
-                if d is not None and d < T and status == RET_TODO:
-                    res.problems.append({**base, "日期": txt(r.get("处理日期"))[:10],
-                                         "问题": "更早日期还是「待加库存」→ 这次没算，请确认要不要补加"})
-                continue
-        else:                                        # 美甲：≤核算日 + 待加库存
-            if d is None:
-                if status == RET_TODO:
-                    res.problems.append({**base, "问题": "处理日期没填或看不懂，状态是「待加库存」→ 没加回，请补上日期"})
-                continue
-            if d > T:                                # 晚于核算日：不提前算
-                continue
+        if d is None:                                # 美甲 / B 链都一样：≤核算日 + 待加库存
+            if status == RET_TODO:
+                res.problems.append({**base, "问题": "处理日期没填或看不懂，状态是「待加库存」→ 没加回，请补上日期"})
+            continue
+        if d > T:                                    # 晚于核算日：不提前算
+            continue
         if status == RET_DONE:
             if d == T:
                 res.infos.append({**base, "说明": "已处理过（已加库存），跳过"})
@@ -504,7 +488,8 @@ def rule_returns(df, T: date, inv: Inventory, done=None) -> SourceResult:
                                      "问题": f"是否加库存是{'空的' if not status else '「' + status + '」'}"
                                              " → 不算（是该加的就改成「待加库存」后重跑；已加过的就改成「已加库存」）"})
             continue
-        if not bmode and fps[n] in done:
+        if fps[n] in done:
+            res.bchain_rows.add(row_no)
             res.infos.append({**base, "说明": "本程序已确认核算过（Lark 还没标「已加库存」）→ 不重复加"})
             res.marks.append({"表": "退货入库明细", "表第几行": row_no, "款式": style, "尺码": "",
                               "要改成": "是否加库存 = 已加库存（之前已核算过，只差标记）", "_fp": fps[n]})
@@ -516,7 +501,7 @@ def rule_returns(df, T: date, inv: Inventory, done=None) -> SourceResult:
         if not bmode and not sku_base:
             res.problems.append({**base, "问题": "缺少款式 SKU → 没加回"})
             continue
-        note = "退货入库" if bmode else _late_note(d, T, "退货入库")
+        note = _late_note(d, T, "退货入库")
         n0 = len(res.moves)
         for s in SIZES:
             q = qtys[s]
@@ -530,11 +515,8 @@ def rule_returns(df, T: date, inv: Inventory, done=None) -> SourceResult:
         if not any(qtys.values()) and None not in qtys.values():
             res.problems.append({**base, "问题": "S / M / L 三栏都没写数量 → 没加回"})
         if len(res.moves) > n0:      # 真的加回了才让人去标
-            mk = {"表": "退货入库明细", "表第几行": row_no, "款式": style, "尺码": "",
-                  "要改成": "是否加库存 = 已加库存"}
-            if not bmode:
-                mk["_fp"] = fps[n]
-            res.marks.append(mk)
+            res.marks.append({"表": "退货入库明细", "表第几行": row_no, "款式": style, "尺码": "",
+                              "要改成": "是否加库存 = 已加库存", "_fp": fps[n]})
     return res
 
 

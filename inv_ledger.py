@@ -37,8 +37,9 @@ def confirmed(events=None) -> Set[str]:
     return set().union(*batches.values()) if batches else set()
 
 
-def batches(events=None) -> List[dict]:
-    """还有效的批次：[{batch, ts, who, T, n}]，新的在前。给页面「撤销」用。"""
+def batches(events=None, scope=None) -> List[dict]:
+    """还有效的批次：[{batch, ts, who, T, n, scope}]，新的在前。给页面「撤销」用。
+    scope：A = ① 库存核算（美甲），B = B 链库存扣减；None = 全部。"""
     events = archive.events() if events is None else events
     out = {}
     for e in sorted(events, key=lambda x: x.get("ts", "")):
@@ -46,11 +47,12 @@ def batches(events=None) -> List[dict]:
         d = e.get("data") or {}
         if k == EV_CONFIRM:
             b = out.setdefault(d.get("batch"), {"batch": d.get("batch"), "ts": e["ts"], "who": e.get("who", ""),
-                                                "T": d.get("T", ""), "n": 0})
+                                                "T": d.get("T", ""), "n": 0, "scope": d.get("scope", "A")})
             b["n"] += len(d.get("fps") or [])
         elif k == EV_UNDO:
             out.pop(d.get("batch"), None)
-    return sorted(out.values(), key=lambda b: b["ts"], reverse=True)
+    return sorted((b for b in out.values() if scope is None or b["scope"] == scope),
+                  key=lambda b: b["ts"], reverse=True)
 
 
 def _write(kind: str, data: dict, now: datetime, who: str) -> Tuple[bool, str]:
@@ -68,13 +70,15 @@ def _write(kind: str, data: dict, now: datetime, who: str) -> Tuple[bool, str]:
     return True, ""
 
 
-def confirm(fps: Iterable[str], T, now: datetime, who: str = "") -> Tuple[str, bool, str]:
-    """把这批记录记成「已核算」。返回 (批次号, 有没有存进 Lark 存档, 失败原因)。"""
+def confirm(fps: Iterable[str], T, now: datetime, who: str = "", scope: str = "A") -> Tuple[str, bool, str]:
+    """把这批记录记成「已核算」。返回 (批次号, 有没有存进 Lark 存档, 失败原因)。
+    ① 库存核算页和 B 链库存扣减页读同样两张表，但各自只算自己那一类商品的行；每一页只会确认自己算过的行，
+    所以两页共用这份记录不会互相漏算（一行只属于其中一页）。"""
     fps = sorted(set(fps))
     batch = uuid.uuid4().hex[:12]
     ok, err = True, ""
     for i in range(0, len(fps), CHUNK):
-        o, er = _write(EV_CONFIRM, {"batch": batch, "T": str(T), "fps": fps[i:i + CHUNK]}, now, who)
+        o, er = _write(EV_CONFIRM, {"batch": batch, "T": str(T), "scope": scope, "fps": fps[i:i + CHUNK]}, now, who)
         if not o:
             ok, err = False, er
     return batch, ok, err

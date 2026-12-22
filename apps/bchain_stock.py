@@ -19,13 +19,19 @@ import operations as O
 
 import bchain_catalog as BC
 import bchain_rules as B
+import inv_ledger as L
 import inv_rules as R
+import ledger_ui as LUI
 import nv_core as C
 import nv_lark
 import nv_parsers
 from nv_report import Report
 
 REPORT_SLOT = st.container()
+
+# 刚点过「确认已核算」/ 撤销（页面重跑了，核算结果已收起）：在最上面显示结果和撤销；刚核算完的那一次，放在结果卡里
+if not st.session_state.get("nv_run_开始核算 B 链库存"):
+    LUI.panel("B", st.session_state.get("B_pending"), "top", "B 链退货入库 / 其它出库")
 
 
 @st.cache_data(show_spinner="正在读 TikTok List…", max_entries=30)
@@ -47,7 +53,8 @@ Y = T - timedelta(days=1)
 with c2:
     st.markdown(f"<div class='nv-dayline'>当天 <b>{T:%m/%d}</b>　·　前一天 <b>{Y:%m/%d}</b>（达人换货、深达水单按前一天）　·　只算 B 链商品，美甲不动</div>",
                 unsafe_allow_html=True)
-C.hint("取数规则和「库存核算」一样：当天 = 后台订单 · 其它出库 · B4 · 普通水单 · 退货；前一天 = 达人换货 · 深达水单。"
+C.hint("取数规则和「库存核算」一样：当天 = 后台订单 · B4 · 普通水单；前一天 = 达人换货 · 深达水单；"
+       "<b>其它出库 · 退货入库 = 核算日及以前、还没标「已扣减 / 已加库存」的记录</b>（更早日期漏掉的会补上，晚于核算日的不算）。"
        "核算前库存用「当前库存」这一列（盘货库存那一列不看），盘完库请直接改 Lark 的「当前库存」。", fold=True)
 
 # ───────────────────────── 2. 文件 ─────────────────────────
@@ -137,7 +144,10 @@ if inv.unknown_rows:
 
 # ───────────────────────── 3. 特殊订单各表 ─────────────────────────
 tables = {k: (f"{v['fname']}（{v['at']:%H:%M} {v['who']}）", v["df"]) for k, v in shared.items()}
-results, overview, missing = B.run(tables, T, Y, inv)
+results, overview, missing = B.run(tables, T, Y, inv, done=L.confirmed())
+_LABEL = {"其它出库（当天·未扣减）": "其它出库（≤核算日·未扣减）", "退货入库（当天·未加库存）": "退货入库（≤核算日·待加库存）"}
+for _o in overview:
+    _o["来源"] = _LABEL.get(_o["来源"], _o["来源"])
 if missing:
     nvr.check(f"这 {len(missing)} 张表没放进来 → 里面的 B 链商品完全没算", "、".join(missing),
               fix="从 Lark 导出补上（和「库存核算」用同一份）。")
@@ -246,9 +256,10 @@ for r in results:
     p = pd.DataFrame(r.problems)
     for q, g in p.groupby("问题", sort=False):
         cols = [c for c in ["表第几行", "订单/记录", "日期", "款式", "Seller SKU", "商品", "数量"] if c in g.columns]
-        nvr.check(f"{r.name}：{q}", detail=g[cols])
+        nvr.check(f"{_LABEL.get(r.name, r.name)}：{q}", detail=g[cols])
 
-marks = pd.DataFrame([m for r in results for m in r.marks])
+_new_fps = [m["_fp"] for r in results for m in r.marks if m.get("_fp") and "只差标记" not in m["要改成"]]
+marks = pd.DataFrame([{k: v for k, v in m.items() if k != "_fp"} for r in results for m in r.marks])
 if len(marks):
     nvr.check(f"算完后请去 Lark 把这 {len(marks)} 条 B 链记录标成已处理（程序只读，不会自动改）",
               "不标的话，下次核算会被当成还没处理、再算一次。",
@@ -256,6 +267,7 @@ if len(marks):
 
 infos = pd.DataFrame([i for r in results for i in r.infos])
 if len(infos):
+    infos["来源"] = infos["来源"].replace(_LABEL)
     nvr.info(f"{len(infos)} 条 B 链记录按规则正常跳过（已处理过的 / Auction·Freebie 走其它出库…）",
              detail=infos[[c for c in ["来源", "表第几行", "订单/记录", "款式", "说明"] if c in infos.columns]])
 
@@ -302,6 +314,13 @@ with pd.ExcelWriter(xls, engine="openpyxl") as w:
         ck.to_excel(w, index=False, sheet_name="需要核对")
     pd.DataFrame(overview).astype(str).to_excel(w, index=False, sheet_name="各来源取数")
 
+# 只有这次核算没有「不能直接用」的问题，才允许之后点「确认已核算」；有问题的这次什么都不记
+_pend = None if nvr.blocked or not _new_fps else {"fps": _new_fps, "T": T.isoformat()}
+if _pend:
+    st.session_state["B_pending"] = _pend
+else:
+    st.session_state.pop("B_pending", None)
+
 with REPORT_SLOT:
     if not nvr.blocked:
         nvr.verdict = "算好了，可以粘回 Lark 的 B 链库存表"
@@ -315,6 +334,7 @@ with REPORT_SLOT:
                           "复制下面这一列，粘到「当前库存」列第一行，<b>顺序和 B 链库存表一致</b>。"
                           + ("<br>已经自动交给「TikTok 库存同步」，那一页会用它更新 B 链商品的 TikTok 库存。" if relay_ok else
                              ("<br>核算日不是今天，这次结果<b>不会</b>自动交给 TikTok 库存同步。" if T != la_today else "")))
+            LUI.panel("B", _pend, "card", "B 链退货入库 / 其它出库")
             b1, b2, b3 = st.columns([1.2, 1.2, 1], vertical_alignment="center")
             with b1:
                 C.copy_button(col_text, f"复制核算后库存（{_last + 1} 行）", key="bc", primary=True)

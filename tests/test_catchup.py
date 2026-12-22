@@ -163,15 +163,55 @@ def test_fingerprint_ignores_status_and_row_position():
     assert a[0] == b[1]
 
 
-def test_bchain_mode_still_today_only():
-    class Stub:
-        is_bchain = True
-        nail_keys = set()
-        def add_move(self, res, row_no, order, style, size, qty, sku_hint="", note=""):
-            res.moves.append({"表第几行": row_no, "数量": qty, "SKU": sku_hint, "说明": note})
-    df = pd.DataFrame([_out("2026/12/20", "未扣减", sku="NSB001", size="", reason="x"),
-                       _out("2026/12/21", "未扣减", sku="NSB001", size="", reason="x")])
-    r = R.rule_other_outbound(df, T, Stub())
-    assert [m["表第几行"] for m in r.moves] == ["3"]
-    assert any("更早日期" in p["问题"] for p in r.problems)
-    assert not any("_fp" in m for m in r.marks)
+def _binv():
+    import bchain_rules as B
+    df = pd.DataFrame([{"产品名称": "收纳盒", "产品英文名": "Storage Box", "SKU编码": "NSB001", "当前库存": "50"},
+                       {"产品名称": "卸甲笔", "产品英文名": "Nail Remover Pen", "SKU编码": "NRP001", "当前库存": "50"}])
+    return B.BChainInventory(df, "当前库存", _inv().nail_keys)
+
+
+def _mixed_out():
+    # 美甲 + B 链混在同一张其它出库表里；各页只算自己那一类
+    return pd.DataFrame([
+        _out("2026/12/19", "未扣减", sku="NOF041", qty="1"),
+        _out("2026/12/20", "未扣减", sku="NSB001", size="", qty="2", reason="破损"),
+        _out("2026/12/21", "未扣减", sku="NRP001", size="", qty="3", reason="赠送"),
+        _out("2026/12/22", "未扣减", sku="NSB001", size="", qty="9", reason="破损"),
+        _out("2026/12/19", "已扣减", sku="NSB001", size="", qty="7", reason="破损"),
+    ])
+
+
+def test_bchain_page_also_catches_up():
+    r = R.rule_other_outbound(_mixed_out(), T, _binv())
+    assert sorted((m["key"], m["数量"], m["表第几行"]) for m in r.moves) == [("remover_pen", -3, "4"), ("storage_box", -2, "3")]
+    assert all(m["_fp"] for m in r.marks) and len(r.marks) == 2
+    assert any("补算" in m["说明"] for m in r.moves)
+
+
+def test_two_pages_share_ledger_without_missing_each_other(tmp_path, monkeypatch):
+    monkeypatch.setattr(nv_lark, "DATA_DIR", str(tmp_path))
+    df = _mixed_out()
+    a, b = _inv(), _binv()
+    ra, rb = R.rule_other_outbound(df, T, a), R.rule_other_outbound(df, T, b)
+    fa, fb = {m["_fp"] for m in ra.marks}, {m["_fp"] for m in rb.marks}
+    assert len(fa) == 1 and len(fb) == 2 and not fa & fb          # 一行只属于一页
+    L.confirm(fa, T, NOW, "t", "A")                               # 在美甲页确认
+    assert R.rule_other_outbound(df, T, a, done=L.confirmed()).moves == []
+    assert len(R.rule_other_outbound(df, T, b, done=L.confirmed()).moves) == 2   # B 链页一条都没少
+    L.confirm(fb, T, NOW.replace(minute=5), "t", "B")
+    assert R.rule_other_outbound(df, T, b, done=L.confirmed()).moves == []
+    assert [x["scope"] for x in L.batches()] == ["B", "A"] and [x["scope"] for x in L.batches(scope="A")] == ["A"]
+    # B 页撤销只撤 B 的，美甲页那批不受影响
+    L.undo(L.batches(scope="B")[0]["batch"], NOW.replace(minute=9), "t")
+    assert len(R.rule_other_outbound(df, T, b, done=L.confirmed()).moves) == 2
+    assert R.rule_other_outbound(df, T, a, done=L.confirmed()).moves == []
+
+
+def test_bchain_returns_catch_up_and_done_rows_keep_visible():
+    df = pd.DataFrame([_ret("2026/12/18", "待加库存", sku="NSB001", m="", l="2"),
+                       _ret("2026/12/22", "待加库存", sku="NSB001", m="", l="5")])
+    b = _binv()
+    r = R.rule_returns(df, T, b)
+    assert [(m["key"], m["数量"]) for m in r.moves] == [("storage_box", 2)]
+    r2 = R.rule_returns(df, T, b, done={m["_fp"] for m in r.marks})
+    assert r2.moves == [] and r2.marks and "2" in r2.bchain_rows
