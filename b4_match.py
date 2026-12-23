@@ -1,6 +1,6 @@
 # 12-22：B4 赠品标注两步流程的「匹配」部分（只管哪条 B4 记录对哪张 slip，不碰送不送、送几个）。
 #   Step 1 identify()：Order ID + Handle 都一致 → 从 slip 读出 Tracking，给人工补表用。
-#   Step 2 verify()  ：Order ID + Handle + 完整 Tracking ID 三项都一致 → 才允许喷黄。
+#   Step 2 verify()  ：Order ID + Handle + Tracking 后四位三项都一致，而且只对得上一个包裹 → 才喷黄（12-23：不再要求填完整单号）。
 #   纯计算，不依赖 Streamlit。
 import re
 from datetime import date, timedelta
@@ -23,6 +23,21 @@ def norm_handle(s) -> str:
 def norm_tracking(s) -> str:
     """完整单号当文字比：只去掉空格、横线这类符号，不转数字，前导零照留。"""
     return re.sub(r"[^0-9A-Za-z]", "", str(s)).upper()
+
+
+def last4(s) -> str:
+    """表里填的 Tracking → 后四位（文字）。兼容 Excel 的写法：38、38.0、'0038、="0038" 都是 0038。填了完整单号也取后四位。"""
+    s = re.sub(r"^(\d{1,4})\.0+$", r"\1", str(s).strip())
+    t = norm_tracking(s)
+    return t.zfill(4) if t.isdigit() and len(t) < 4 else t[-4:]
+
+
+def tracking_fits(cell, trk: str) -> bool:
+    """表里填的和 slip 的完整单号对不对得上：填后四位比后四位；填了完整单号（10 位以上）就整个比。"""
+    if not trk or not last4(cell) or is_sci(cell):
+        return False
+    full = norm_tracking(cell)
+    return full == trk if len(full) >= 10 and full == str(cell).strip().upper() else last4(cell) == trk[-4:]
 
 
 def is_sci(s) -> bool:
@@ -119,10 +134,10 @@ def read_table(file):
     c_size, c_note = find("尺码", "size", required=False), find("备注", required=False)
     # 完整单号可以直接填在原来的 Tracking 列里，也可以另外加一列；两列都有时，不带「Last 4」的那列是完整单号
     trk_cols = [c for c in df.columns if "tracking" in c.lower()]
-    last4 = [c for c in trk_cols if re.search(r"last\s*4|后四位", c, re.I)]
-    full = [c for c in trk_cols if c not in last4]
+    t4_cols = [c for c in trk_cols if re.search(r"last\s*4|后四位", c, re.I)]
+    full = [c for c in trk_cols if c not in t4_cols]
     c_full = full[0] if full else c_trk
-    c_last4 = last4[0] if full and last4 else None
+    c_last4 = t4_cols[0] if full and t4_cols else None
 
     df["_row"] = [str(i + 2) for i in range(len(df))]
     df = df[(df[c_oid].str.strip() != "") | (df[c_trk].str.strip() != "") | (df[c_full].str.strip() != "")
@@ -147,7 +162,7 @@ def read_table(file):
     df["_size"] = df[c_size].str.strip() if c_size else ""
     df["_gifts"] = [gift_lines(s, z) for s, z in zip(df[c_style], df["_size"])]
     # 只差 @、空格、换行的也是同一条记录 → 只留一条，免得同一个赠品贴两遍
-    sig = [(norm_tracking(r["_trk"]), tuple(sorted(r["_oids"])), r["_h"], tuple(r["_gifts"]), r["_note"])
+    sig = [(last4(r["_trk"]), tuple(sorted(r["_oids"])), r["_h"], tuple(r["_gifts"]), r["_note"])
            for _, r in df.iterrows()]
     df = df[~pd.Series(sig, index=df.index, dtype=object).duplicated()].reset_index(drop=True)
 
@@ -192,7 +207,7 @@ def _identity(r, orders, since):
     trk = norm_tracking(r["_trk"])
     same_h = [o for o in orders.values() if r["_h"] and r["_h"] in o["buyers"]]
     same_t = [o for o in orders.values() if trk and trk in o["trks"]]
-    both = [o for o in same_h if trk and any(t[-4:] == trk[-4:] for t in o["trks"])]
+    both = [o for o in same_h if trk and any(t[-4:] == last4(r["_trk"]) for t in o["trks"])]
     # 「这一批该有、却没找到」：没打包、有赠品，而且是最近登记的（slip 上的 Created Time 是出面单那天，会比下单晚几天）
     current = not r["_packed"] and bool(r["_gifts"]) and (since is None or r["_day"] is None or r["_day"] >= since - RECENT)
     shown = "、".join(sorted(r["_oids"])) or "空"
@@ -252,33 +267,35 @@ def identify(df, orders, since: date = None):
 
 
 def verify(df, orders, since: date = None):
-    """Step 2：Order ID + Handle + 完整 Tracking ID 三项都一致 → kind=ok，order=要喷黄的那一单。"""
+    """Step 2：Order ID + Handle + Tracking 后四位三项都一致 → kind=ok，order=要喷黄的那一单。
+    只在 Order ID 对上的那几单里比尾号，所以别的包裹尾号相同也不会标错。"""
     out = []
     for _, r in df.iterrows():
         m = _base(r)
         m["kind"], m["why"], m["hits"], m["near"] = _identity(r, orders, since)
         if m["hits"]:
-            raw, trk = r["_trk"], norm_tracking(r["_trk"])
-            slip = "、".join(dict.fromkeys(o["trk"] or "读不到" for o in m["hits"]))
-            same = [o for o in m["hits"] if trk and o["trks"] == [trk]]
+            raw = r["_trk"]
+            slip = "、".join(dict.fromkeys(o["t4"] or "读不到" for o in m["hits"]))
+            same = [o for o in m["hits"] if len(o["trks"]) == 1 and tracking_fits(raw, o["trk"])]
             bad = None
-            if not trk:
-                bad = (MISSING, f"Tracking ID 未填写（slip={slip}）")
-            elif len(trk) <= 4:
-                bad = (MISSING, f"Tracking ID 只填了后四位（表={raw}），要填完整单号（slip={slip}）")
+            if not last4(raw):
+                bad = (MISSING, f"Tracking 后四位没填（slip={slip}）")
             elif is_sci(raw):
-                bad = (BAD, f"Tracking ID 被改成了科学计数法（表={raw}），请在 Lark 里按文本重新填（slip={slip}）")
+                bad = (BAD, f"Tracking 被改成了科学计数法（表={raw}），请在 Lark 里按文本重新填（slip={slip}）")
             elif not same:
-                bad = (BAD, f"Tracking ID 不一致（表={raw}｜slip={slip}）")
-            elif r["_t4col"] and norm_tracking(r["_t4col"])[-4:].zfill(4) != trk[-4:]:
-                bad = (BAD, f"表里两列 Tracking 对不上（后四位列={r['_t4col']}｜完整单号={raw}）")
+                bad = (BAD, f"Tracking 后四位不一致（表={raw}｜slip={slip}）")
+            elif r["_t4col"] and last4(r["_t4col"]) != last4(raw):
+                bad = (BAD, f"表里两列 Tracking 对不上（{r['_t4col']}｜{raw}）")
+            elif len({o["trk"] for o in same}) > 1:
+                bad = (BAD, "这条记录的几个 Order ID 在不同包裹里，后四位又相同，没法确认标哪一个：" + "；".join(
+                    f"{o['oid']} → {o['trk']}（{_where(o)}）" for o in same))
             if bad:
                 m["kind"] = bad[0] if m["kind"] == OK else BAD
                 m["why"] = m["why"] + [bad[1]]
             elif m["kind"] == OK and not r["_gifts"]:
                 m["kind"], m["why"], m["empty"] = BAD, [_empty_gift(r)], same[0]
             elif m["kind"] == OK:
-                m["order"], m["trk"] = same[0], trk
+                m["order"], m["trk"] = same[0], same[0]["trk"]
                 notes = [_extra_oids(r, m["hits"])]
                 if len(same) > 1:
                     notes.append("同一个包裹里另有 slip 第" + "、".join(pages_str(o) for o in same[1:]) + "页，只喷第一张")

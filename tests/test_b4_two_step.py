@@ -86,10 +86,10 @@ class Step1(unittest.TestCase):
         self.assertEqual(one(M.identify, row(f"{B}\n{E}", handle="bella_b"))["trk"], TB)
         # 合并记录里有一单的 Handle 不是这个人 → 不确认
         self.assertEqual(one(M.identify, row(f"{B}\n{A}", handle="bella_b"))["kind"], M.BAD)
-        # 同一个人的两单在两个包裹里 → 没法确认标哪个；补了完整单号才分得清
+        # 同一个人的两单在两个包裹里 → 没法确认标哪个；填了后四位才分得清
         two = [(A, TA, "amy.nails"), (B, TB, "amy.nails")]
         self.assertIn("不同包裹", one(M.identify, row(f"{A}\n{B}"), slips=two)["why"][0])
-        self.assertEqual(one(M.verify, row(f"{A}\n{B}", TB), slips=two)["order"]["oid"], B)
+        self.assertEqual(one(M.verify, row(f"{A}\n{B}", "2825"), slips=two)["order"]["oid"], B)
 
     def test_one_order_two_trackings(self):
         m = one(M.verify, row(A, TA), slips=[(A, TA, "amy.nails"), (A, TB, "amy.nails")])
@@ -101,16 +101,34 @@ class Step2(unittest.TestCase):
         m = one(M.verify, row(A, TA))
         self.assertEqual((m["kind"], m["order"]["oid"]), (M.OK, A))
 
+    def test_last4_is_enough(self):                                            # 12-23：只填后四位就能标，前导零、Excel 写法都认
+        for trk in ("0038", " 0038\n", "38", "38.0", "'0038", '=""0038""', TA):
+            m = one(M.verify, row(A, trk))
+            self.assertEqual((m["kind"], m["trk"]), (M.OK, TA), trk)
+        self.assertEqual(one(M.verify, row(A, "7ify"), slips=[(A, "1LSD96I001O7IFY", "amy.nails")])["kind"], M.OK)
+
+    def test_same_last4_told_apart(self):                                      # A 和 D 尾号都是 0038
+        ms = one(M.verify, row(D, "0038", handle="dora"), row(A, "0038"))
+        self.assertEqual([m["order"]["oid"] for m in ms], [D, A])
+        self.assertEqual(one(M.verify, row(A, "0038", handle="dora"))["kind"], M.BAD)
+        self.assertEqual(one(M.verify, row(D, "0038"))["kind"], M.BAD)
+        # 一条记录写了两单、在两个包裹里、尾号又相同 → 分不出来，不标
+        two = [(A, TA, "amy.nails"), (D, TD, "amy.nails")]
+        m = one(M.verify, row(f"{A}\n{D}", "0038"), slips=two)
+        self.assertEqual((m["kind"], m["order"]), (M.BAD, None))
+        self.assertIn("没法确认", m["why"][0])
+
     def test_missing_or_wrong_tracking(self):                                  # 场景 7
-        for trk, kind in (("", M.MISSING), ("0038", M.MISSING), (TD, M.BAD), (TA[1:], M.BAD), ("9.20019E+21", M.BAD),
-                          ("9200190424040710000000", M.BAD), ("cancel了", M.BAD)):
+        for trk, kind in (("", M.MISSING), ("  ", M.MISSING), ("0039", M.BAD), (TD, M.BAD), ("9.20019E+21", M.BAD),
+                          ("cancel了", M.BAD)):
             m = one(M.verify, row(A, trk))
             self.assertEqual(m["kind"], kind, trk)
             self.assertIsNone(m["order"])
+            self.assertTrue(m["why"][0])
 
     def test_identity_still_checked(self):
         self.assertEqual(one(M.verify, row(A, TA, handle="dora"))["kind"], M.BAD)
-        m = one(M.verify, row(B, TA))
+        m = one(M.verify, row(B, "0038"))
         self.assertEqual((m["kind"], m["order"]), (M.BAD, None))
         self.assertEqual(one(M.verify, row("577799999999999999", TA, status="已打包"))["kind"], M.BAD)
 
@@ -123,7 +141,7 @@ class Step2(unittest.TestCase):
         head = HEAD + ",完整 Tracking ID"
         self.assertEqual(one(M.verify, row(A, "0038") + "," + TA, head=head)["kind"], M.OK)
         self.assertEqual(one(M.verify, row(A, TA) + ",", head=head)["kind"], M.OK)
-        self.assertEqual(one(M.verify, row(A, "0038") + ",", head=head)["kind"], M.MISSING)
+        self.assertEqual(one(M.verify, row(A, "0038") + ",", head=head)["kind"], M.OK)
         self.assertEqual(one(M.verify, row(A, "9999") + "," + TA, head=head)["kind"], M.BAD)
 
     def test_duplicate_rows_collapse(self):                                    # 场景 8
@@ -189,7 +207,7 @@ class Page(unittest.TestCase):
         self.assertFalse([b for b in at.button if (b.key or "").startswith("nv_run_")])
 
         # 新表到了（场景 5）：默认就用新的，A 标上，B 填错不标
-        self.add("B4G1", "\n".join([HEAD, row(A, TA), row(B, TA, handle="bella_b"), rows[2]]), "new.csv")
+        self.add("B4G1", "\n".join([HEAD, row(A, "0038"), row(B, "0038", handle="bella_b"), rows[2]]), "new.csv")
         at.radio(key="b4_step").set_value(at.radio(key="b4_step").options[0]).run()
         at.radio(key="b4_step").set_value(step2).run()
         self.press(at, "nv_run_开始标注")

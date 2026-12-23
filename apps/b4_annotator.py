@@ -1,5 +1,5 @@
 # 12-22：分成两步。Step 1 只核对 Order ID + Handle，读出 Tracking 给人工补 B4 表，不标注、不存任何结果；
-#   Step 2 用补好完整 Tracking ID 的新版 B4 表，Order ID + Handle + 完整 Tracking ID 三项全对才喷黄。
+#   Step 2 用填好 Tracking 后四位的新版 B4 表，Order ID + Handle + Tracking 后四位三项全对才喷黄（12-23：不用填完整单号）。
 #   匹配在 b4_match.py；标什么、标在哪、怎么画都没改。
 # 12-02（中台统一优化）：
 #   只是结果页最上面换成统一的「大汇报栏」，并补上几种以前不提示的情况：
@@ -22,6 +22,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from nv_report import Report
 import b4_match as M
+import importlib
+
+# 线上更新代码时，已经载入的模块不会自己换新（要 Reboot，会清掉当天文件）→ 文件变了就在这里重新载入
+if getattr(M, "_mtime", None) != os.path.getmtime(M.__file__):
+    importlib.reload(M)
+    M._mtime = os.path.getmtime(M.__file__)
 import bundle_rules as BR
 import xmas_gift_rules as XG
 
@@ -163,7 +169,7 @@ def short_id(oid: str) -> str:
     return "…" + oid[-6:] if len(oid) > 6 else oid
 
 
-STEP1, STEP2 = "Step 1　识别订单，取 Tracking 后四位", "Step 2　上传补好 Tracking 的 B4 表，标注 Slip"
+STEP1, STEP2 = "Step 1　识别订单，取 Tracking 后四位", "Step 2　上传填好后四位的 B4 表，标注 Slip"
 _UPLOAD_NEW = "传一份新的…"        # nv_core.file_input 里「换一份」那个选项的字
 
 
@@ -191,18 +197,19 @@ def step1_table(ms):
             f"<tr class='{'ok' if ok and not clash else 'warn'}'><td>{e(m['row'])}</td>"
             f"<td>{e(o['oid'] if ok else '、 '.join(sorted(m['r']['_oids'])) or '（空）')}</td><td>{e(m['r']['_handle'] or '（空）')}</td>"
             f"<td>{e('；'.join(m['gifts']) or '（空）')}</td><td>{e(m['trk'] if ok else '—')}</td>"
-            f"<td class='t4'>{e(m['t4'] if ok else '—')}</td><td><b>{state}</b>{'<br>' + e(why) if why else ''}</td>"
-            + (f"<td><button data-t='{e(m['t4'])}'>复制</button></td>" if ok else "<td></td>") + "</tr>")
+            f"<td class='t4'>{e(m['t4'] if ok else '—')}</td>"
+            + (f"<td><button data-t='{e(m['t4'])}'>复制</button></td>" if ok else "<td></td>")
+            + f"<td><b>{state}</b>{'<br>' + e(why) if why else ''}</td></tr>")
     components.html("""<style>
 body{margin:0;font:13px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:#2B2024}
-table{border-collapse:collapse;width:100%;min-width:1040px;background:#fff}
+table{border-collapse:collapse;width:100%;min-width:880px;background:#fff}
 th,td{padding:7px 9px;border-bottom:1px solid #F0E3E7;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:#FBE9EE;font-weight:600;white-space:nowrap}
 td:nth-child(2),td:nth-child(5),td.t4{font-variant-numeric:tabular-nums;white-space:nowrap}td:nth-child(2){white-space:pre-line}
 .t4{font-weight:700;font-size:15px}.ok td b{color:#1F7A4D}.warn td{background:#FFF9EF}.warn td b{color:#9A5600}
 button{border:1px solid #E7D2D9;border-radius:7px;background:#fff;padding:4px 12px;cursor:pointer;font:600 13px inherit;white-space:nowrap}
 </style><table><thead><tr><th>表第几行</th><th>ORDER ID</th><th>Handle</th><th>B4 标注内容</th><th>Slip Tracking Number</th>
-<th>后四位</th><th>匹配状态</th><th>复制</th></tr></thead><tbody>""" + "".join(rows) + """</tbody></table><script>
+<th>后四位</th><th>复制</th><th>匹配状态</th></tr></thead><tbody>""" + "".join(rows) + """</tbody></table><script>
 document.querySelectorAll('button').forEach(b => b.onclick = async () => {
   let ok = false;
   try { await navigator.clipboard.writeText(b.dataset.t); ok = true; } catch (e) {
@@ -230,7 +237,7 @@ def show_step1(res):
         st.warning(f"slip 第 {'、'.join(map(str, res['no_oid']))} 页读不到 Order ID，这几页没法匹配，请人工看一下。")
     if clash:
         st.error("后四位重复：" + "、".join(sorted({m["t4"] for m in clash}))
-                 + "。不同包裹的尾号一样，不能只看后四位，补表时请对着 Order ID 和完整 Tracking Number 填。")
+                 + "。不同包裹的尾号一样，填表时请对着 Order ID 和 Handle 填；Step 2 也会按这两项区分。")
     if not ms:
         st.info("这批 slip 里没有需要按 B4 表标注的订单。")
         return
@@ -241,7 +248,7 @@ def show_step1(res):
     n_old = len(res["ms"]) - len(ms)
     st.caption(f"slip {res['n_pages']} 页 / {res['n_orders']} 单。"
                + (f"B4 表另有 {n_old} 条不在这批 slip 里（已打包的、没填款式的，或两周前的旧记录），没有列出。" if n_old else ""))
-    st.info("下一步：在 Lark 的 B4 表里把**完整 Tracking ID** 补上（只填后四位不会标注），重新导出 CSV，再到 Step 2 上传。")
+    st.info("下一步：在 Lark 的 B4 表的 Tracking 列填上后四位，重新导出 CSV，再到 Step 2 上传。")
 
 
 pdf_file = C.file_input("TikTok Slip", "TikTok Packing Slip PDF", key="b4_pdf", types=["pdf"])
@@ -275,15 +282,15 @@ if step == STEP1:
 _newest, _s1 = C.latest("B4G1"), st.session_state.get("b4_step1")
 if _newest and _s1 and _newest["md5"] == _s1["key"][1] and "b4_csv2__pick" not in st.session_state:
     st.session_state["b4_csv2__pick"] = _UPLOAD_NEW
-csv_file = C.file_input("B4G1", "B4 表（已补完整 Tracking ID，从 Lark 重新导出的 CSV）", key="b4_csv2", types=["csv"])
+csv_file = C.file_input("B4G1", "B4 表（已填 Tracking 后四位，从 Lark 重新导出的 CSV）", key="b4_csv2", types=["csv"])
 if csv_file and _s1 and csv_file.file_id == _s1["key"][1]:
-    st.warning("选的还是 Step 1 用的那份 B4 表。如果已经在 Lark 补了 Tracking ID，请重新导出再传。")
+    st.warning("选的还是 Step 1 用的那份 B4 表。如果后来又在 Lark 填了后四位，请重新导出再传。")
 col3, col4 = st.columns(2, gap="medium")
 with col3:
     catalog_file = C.file_input("产品图册", "产品图册 CSV（Bundle 固定赠品要写库位；没有 Bundle 订单时不用）", key="b4_catalog", types=["csv"], optional=True)
 import gift_ui   # noqa: E402  12-07：满额送笔（可选，跟 B4 叠加；12-10 起标签跟其它赠品放在同一块里）
 gift_files, gift_camp = gift_ui.inputs(order_slot=col4)
-C.hint("喷黄规则：<b>Order ID + Handle + 完整 Tracking ID 三项全对</b>才喷黄；对不上的不喷，列进异常清单，slip 上贴「未喷黄·请核对」。", fold=False)
+C.hint("喷黄规则：<b>Order ID + Handle + Tracking 后四位三项全对</b>才喷黄；对不上的不喷，列进异常清单，slip 上贴「未喷黄·请核对」。", fold=False)
 
 if not (pdf_file and csv_file):
     stop_page()
@@ -383,7 +390,7 @@ with st.spinner("正在匹配并标注..."):
         b4_gift_oids, b4_check_oids = set(), set()   # 12-11：圣诞款提醒跟 B4 表指定赠品二选一
 
         matches = M.verify(df, orders, slip_since)
-        STATUS = {M.OK: "✅ 已标注（喷黄）", M.MISSING: "⚠️ 未标注 · Tracking ID 缺失", M.BAD: "⚠️ 未标注 · 匹配异常",
+        STATUS = {M.OK: "✅ 已标注（喷黄）", M.MISSING: "⚠️ 未标注 · 后四位没填", M.BAD: "⚠️ 未标注 · 匹配异常",
                   M.OLD: "➖ 本批 slip 里没有这单"}
         for m in matches:
             r, gifts, note = m["r"], m["gifts"], m["note"]
@@ -401,8 +408,7 @@ with st.spinner("正在匹配并标注..."):
             else:
                 for o in o_ref:
                     b4_check_oids.add(o["oid"])
-                    trk = M.norm_tracking(r["_trk"])
-                    bad = [n for n, ok in (("Tracking ID", bool(trk) and o["trks"] == [trk]),
+                    bad = [n for n, ok in (("Tracking尾号", M.tracking_fits(r["_trk"], o["trk"])),
                                            ("Handle", o["buyers"] == {r["_h"]}), ("Order ID", o["oid"] in r["_oids"])) if not ok]
                     page_items.setdefault(o["stamp_page"], []).append((
                         f"未喷黄·请核对B4表（{'、'.join(bad)}不一致，表{short_id(sorted(r['_oids'])[0]) if r['_oids'] else ''}）：{gift_txt}",
@@ -411,7 +417,7 @@ with st.spinner("正在匹配并标注..."):
                 "状态": STATUS[m["kind"]], "slip页码": "、".join(pages_str(o) for o in o_ref),
                 "需要核对的地方": "；".join(m["why"] + ([note] if note else [])),
                 "表第几行": m["row"], "B4 Order ID": " / ".join(sorted(r["_oids"])),
-                "B4 Tracking ID": r["_trk"], "slip Tracking": "、".join(dict.fromkeys(o["trk"] or "读不到" for o in o_ref)),
+                "B4 Tracking后四位": r["_trk"], "slip Tracking": "、".join(dict.fromkeys(o["trk"] or "读不到" for o in o_ref)),
                 "B4 Handle": r["_handle"], "赠品(款式+库位 尺码)": gift_txt, "备注": r["_note"],
             })
 
@@ -505,7 +511,7 @@ n_chk = (rep["状态"].str.startswith("⚠️")).sum() if len(rep) else 0
 n_none = (rep["状态"].str.startswith("➖")).sum() if len(rep) else 0
 
 # ── Results ─────────────────────────────────────────────────────────────────
-show_cols = ["状态", "需要核对的地方", "slip页码", "表第几行", "B4 Order ID", "B4 Handle", "B4 Tracking ID", "slip Tracking",
+show_cols = ["状态", "需要核对的地方", "slip页码", "表第几行", "B4 Order ID", "B4 Handle", "B4 Tracking后四位", "slip Tracking",
              "赠品(款式+库位 尺码)", "备注"]
 _empty = pd.DataFrame(columns=show_cols)
 
@@ -535,10 +541,10 @@ if n_sci_oid:
              fix="回 Lark 重新导出 CSV 直接上传，不要用 Excel 打开后另存。")
 _n = M.counts(matches)
 if _n[M.MISSING]:
-    nvr.check("Tracking ID 没填，没有标注", "Order ID 和 Handle 对得上，但表里没填 Tracking ID，或者只填了后四位。",
-              detail=_rows(STATUS[M.MISSING]), fix="在 Lark 的 B4 表补上完整 Tracking ID，重新导出再到 Step 2 上传。")
+    nvr.check("Tracking 后四位没填，没有标注", "Order ID 和 Handle 对得上，但表里的 Tracking 是空的。",
+              detail=_rows(STATUS[M.MISSING]), fix="在 Lark 的 B4 表填上 Tracking 后四位，重新导出再到 Step 2 上传。")
 if _n[M.BAD]:
-    nvr.check("匹配异常，没有标注", "Order ID、Handle、Tracking ID 至少有一项对不上，或没法确认是哪个包裹（也包括款式为空的）。",
+    nvr.check("匹配异常，没有标注", "Order ID、Handle、Tracking 后四位至少有一项对不上，或没法确认是哪个包裹（也包括款式为空的）。",
               detail=_rows(STATUS[M.BAD]),
               fix="看「需要核对的地方」：把 Lark 里写错的改对，重新导出再到 Step 2 上传；确认不是这一单的不用放。")
 if n_stamped != n_ok:
@@ -635,7 +641,7 @@ if n_dedup:
     nvr.info(f"B4 表里完全重复的 {n_dedup} 行已去掉", "Lark 导出时同一条记录会被导两遍；备注不同的重复行会保留。")
 gift_res = gift_plan["res"] if gift_plan else None
 C.kpis([(_n["packages"], "待标注包裹", ""), (_n[M.OK], "匹配成功（条）", "ok"),
-        (_n[M.MISSING], "Tracking ID 缺失（条）", "warn" if _n[M.MISSING] else ""),
+        (_n[M.MISSING], "后四位没填（条）", "warn" if _n[M.MISSING] else ""),
         (_n[M.BAD], "匹配异常（条）", "warn" if _n[M.BAD] else ""), (n_stamped, "实际标注成功（条）", "ok")])
 nvr.render()
 if len(rep):
@@ -648,7 +654,7 @@ if len(rep):
         st.dataframe(repeated[show_cols],hide_index=True)
 
 # 单号后面加一个制表符：用 Excel 打开时当文字显示，不会变成科学计数法
-_csv = rep.assign(**{c: rep[c].map(lambda x: f"{x}\t" if x else x) for c in ("B4 Tracking ID", "slip Tracking")}) if len(rep) else rep
+_csv = rep.assign(**{c: rep[c].map(lambda x: f"{x}\t" if x else x) for c in ("B4 Tracking后四位", "slip Tracking")}) if len(rep) else rep
 c1, c2 = st.columns(2)
 if gift_res is not None:
     import gift_rules as G
