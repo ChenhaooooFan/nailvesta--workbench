@@ -132,12 +132,12 @@ SKU_NAMES = {
     'NOF077': 'Amethyst Relic', 'NVJ013': 'Moonstone Amour', 'NVX009': 'Pistachio Lotus',
     'NPF028': 'Aurora Gilt', 'NOF078': 'Raven Chrome', 'NOJ052': 'Tiger Couture',
     'NOX046': 'Berry Bonbon', 'NOF081': 'Heart Couture', 'NWF024': 'Truffle Hearts',
-    'NVJ014': 'Cherry Coquette',
+    'NVJ014': 'Cherry Coquette', 'NOF079': 'Maple Squirrel', 'NWF021': 'Peachy Confetti',
 }
 
 # ---- 近期新款（明细表里标粉色） ----
 NEW_SKUS = {
-    'NOF081', 'NOX046', 'NVJ014', 'NWF024',
+    'NOF079', 'NWF021',
 }
 
 # ---- 无尺寸特殊款（独立成行、灰色背景、不参与库位拣货） ----
